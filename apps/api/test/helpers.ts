@@ -45,6 +45,7 @@ export interface Session {
   /** Convenience wrappers that add the CSRF header and Origin. */
   post: (url: string) => request.Test;
   patch: (url: string) => request.Test;
+  put: (url: string) => request.Test;
   del: (url: string) => request.Test;
 }
 
@@ -57,6 +58,7 @@ export async function login(app: INestApplication, email: string, password = PAS
     csrf,
     post: (url) => agent.post(url).set('Origin', ORIGIN).set('x-csrf-token', csrf),
     patch: (url) => agent.patch(url).set('Origin', ORIGIN).set('x-csrf-token', csrf),
+    put: (url) => agent.put(url).set('Origin', ORIGIN).set('x-csrf-token', csrf),
     del: (url) => agent.delete(url).set('Origin', ORIGIN).set('x-csrf-token', csrf),
   };
 }

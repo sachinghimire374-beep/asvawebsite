@@ -62,6 +62,12 @@ export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 export const PREFERRED_CONTACT_METHODS = ['EMAIL', 'PHONE', 'WHATSAPP', 'VIDEO_CALL'] as const;
 export type PreferredContactMethod = (typeof PREFERRED_CONTACT_METHODS)[number];
 
+export const INTERVIEW_MODES = ['ONLINE', 'ONSITE'] as const;
+export type InterviewMode = (typeof INTERVIEW_MODES)[number];
+
+/** Interviews are scheduled in Nepal time unless an admin explicitly picks another zone. */
+export const DEFAULT_INTERVIEW_TIMEZONE = 'Asia/Kathmandu';
+
 export const EMAIL_STATUSES = ['PENDING', 'SENT', 'FAILED', 'SKIPPED'] as const;
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
 
@@ -94,6 +100,10 @@ export const LABELS = {
     REJECTED: 'Rejected',
     WITHDRAWN: 'Withdrawn',
   } satisfies Record<ApplicationStatus, string>,
+  interviewMode: {
+    ONLINE: 'Online',
+    ONSITE: 'On-site',
+  } satisfies Record<InterviewMode, string>,
   jobStatus: {
     DRAFT: 'Draft',
     OPEN: 'Open',

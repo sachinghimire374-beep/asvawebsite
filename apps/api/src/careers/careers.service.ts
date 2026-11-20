@@ -3,8 +3,12 @@ import {
   APPLICANT_NOTIFIABLE_STATUSES,
   APPLICATION_TRANSITIONS,
   canTransitionApplication,
+  DEFAULT_INTERVIEW_TIMEZONE,
   LABELS,
+  utcToZonedParts,
+  zonedTimeToUtc,
   type ApplicationUpdateInput,
+  type interviewScheduleSchema,
   type jobApplicationSchema,
   type jobInputSchema,
   type ListQuery,
@@ -24,6 +28,10 @@ import { SettingsService } from '../settings/settings.service.js';
 
 type JobInput = z.output<typeof jobInputSchema>;
 type ApplicationInput = z.output<typeof jobApplicationSchema>;
+type InterviewInput = z.output<typeof interviewScheduleSchema>;
+
+/** Only a candidate who has been shortlisted (or already has a slot) can be scheduled. */
+const INTERVIEW_SCHEDULABLE: ApplicationStatus[] = [ApplicationStatus.SHORTLISTED, ApplicationStatus.INTERVIEW];
 
 const RECEIVED = { received: true, message: 'Thank you for applying! We have received your application and will be in touch if your profile matches.' };
 
@@ -194,10 +202,35 @@ export class CareersService {
     const application = await this.prisma.jobApplication.findUnique({
       where: { id },
       omit: { ipHash: true },
-      include: { job: { select: { id: true, title: true, slug: true } }, resume: { select: { id: true, originalName: true, mimeType: true, size: true } } },
+      include: {
+        job: { select: { id: true, title: true, slug: true } },
+        resume: { select: { id: true, originalName: true, mimeType: true, size: true } },
+        interview: {
+          include: {
+            scheduledBy: { select: { id: true, name: true } },
+            revisions: { orderBy: { version: 'desc' } },
+          },
+        },
+        // Delivery status of every candidate-facing email for this application. Bodies omitted.
+        emails: {
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: { id: true, toAddress: true, subject: true, category: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true },
+        },
+      },
     });
     if (!application) throw new NotFoundException('Application not found');
-    return { ...application, allowedTransitions: APPLICATION_TRANSITIONS[application.status], notifiableStatuses: APPLICANT_NOTIFIABLE_STATUSES };
+    const interview = application.interview
+      ? { ...application.interview, ...utcToZonedParts(application.interview.scheduledAt, application.interview.timezone) }
+      : null;
+    return {
+      ...application,
+      interview,
+      allowedTransitions: APPLICATION_TRANSITIONS[application.status],
+      notifiableStatuses: APPLICANT_NOTIFIABLE_STATUSES,
+      canScheduleInterview: INTERVIEW_SCHEDULABLE.includes(application.status),
+      defaultInterviewTimezone: DEFAULT_INTERVIEW_TIMEZONE,
+    };
   }
 
   async updateApplication(id: string, input: ApplicationUpdateInput & { notifyApplicant: boolean }, actor: Principal, meta: RequestMeta) {
@@ -226,7 +259,120 @@ export class CareersService {
       }
     });
     if (statusChanged && input.notifyApplicant && APPLICANT_NOTIFIABLE_STATUSES.includes(input.status!)) {
-      await this.notifications.applicationStatusChanged({ fullName: existing.fullName, email: existing.email, jobTitle: existing.job?.title ?? null, status: input.status! });
+      await this.notifications.applicationStatusChanged({ id, fullName: existing.fullName, email: existing.email, jobTitle: existing.job?.title ?? null, status: input.status! });
+    }
+    return this.getApplication(id);
+  }
+
+  /**
+   * Creates or replaces the interview schedule for a shortlisted candidate.
+   *
+   * The schedule, the status change and the audit entry are written in one transaction, and the
+   * previous schedule is archived to InterviewRevision first, so a failure leaves nothing
+   * half-applied. The invitation email is only enqueued after the commit, and its dedupe key
+   * carries the schedule version — a retried request re-uses the same version and therefore
+   * never sends a second copy of the same details.
+   */
+  async scheduleInterview(id: string, input: InterviewInput, actor: Principal, meta: RequestMeta) {
+    const application = await this.prisma.jobApplication.findUnique({
+      where: { id },
+      include: { job: { select: { title: true } }, interview: true },
+    });
+    if (!application) throw new NotFoundException('Application not found');
+    if (!INTERVIEW_SCHEDULABLE.includes(application.status)) {
+      throw new BadRequestException({
+        code: 'NOT_SCHEDULABLE',
+        message: `An interview can only be scheduled for a shortlisted candidate. This application is ${LABELS.applicationStatus[application.status]}.`,
+      });
+    }
+
+    const scheduledAt = zonedTimeToUtc(input.date, input.time, input.timezone);
+    if (Number.isNaN(scheduledAt.getTime())) {
+      throw new BadRequestException({ code: 'INVALID_DATE', message: 'The interview date and time could not be understood.', details: [{ path: 'date', message: 'Invalid' }] });
+    }
+    if (scheduledAt.getTime() <= Date.now()) {
+      throw new BadRequestException({ code: 'INTERVIEW_IN_PAST', message: 'The interview must be scheduled in the future.', details: [{ path: 'date', message: 'Must be in the future' }] });
+    }
+
+    const existing = application.interview;
+    // Only one side of the pair is ever stored, so a mode change cannot leave a stale link.
+    const place = { meetingLink: input.mode === 'ONLINE' ? (input.meetingLink ?? null) : null, location: input.mode === 'ONSITE' ? (input.location ?? null) : null };
+
+    // Saving the form again without changing anything must not bump the version or re-notify
+    // the candidate: an unchanged schedule is already communicated.
+    const unchanged =
+      existing !== null &&
+      existing.scheduledAt.getTime() === scheduledAt.getTime() &&
+      existing.timezone === input.timezone &&
+      existing.mode === input.mode &&
+      existing.meetingLink === place.meetingLink &&
+      existing.location === place.location &&
+      existing.instructions === (input.instructions ?? null);
+    if (unchanged) return this.getApplication(id);
+
+    const version = existing ? existing.version + 1 : 1;
+    const data = {
+      scheduledAt,
+      timezone: input.timezone,
+      mode: input.mode,
+      ...place,
+      instructions: input.instructions ?? null,
+      rescheduleReason: existing ? (input.rescheduleReason ?? null) : null,
+      version,
+      scheduledById: actor.id,
+    };
+
+    const interview = await this.prisma.$transaction(async (tx) => {
+      if (existing) {
+        await tx.interviewRevision.create({
+          data: {
+            interviewId: existing.id,
+            scheduledAt: existing.scheduledAt,
+            timezone: existing.timezone,
+            mode: existing.mode,
+            meetingLink: existing.meetingLink,
+            location: existing.location,
+            instructions: existing.instructions,
+            version: existing.version,
+            rescheduleReason: existing.rescheduleReason,
+          },
+        });
+      }
+      const saved = existing
+        ? await tx.interview.update({ where: { id: existing.id }, data })
+        : await tx.interview.create({ data: { ...data, applicationId: id } });
+      if (application.status !== ApplicationStatus.INTERVIEW) {
+        await tx.jobApplication.update({ where: { id }, data: { status: ApplicationStatus.INTERVIEW, statusChangedAt: new Date() } });
+      }
+      await this.audit.log(
+        {
+          actor,
+          action: existing ? 'application.interview_rescheduled' : 'application.interview_scheduled',
+          targetType: 'JobApplication',
+          targetId: id,
+          metadata: { scheduledAt: scheduledAt.toISOString(), timezone: input.timezone, mode: input.mode, version, notified: input.notifyApplicant },
+          meta,
+        },
+        tx,
+      );
+      return saved;
+    });
+
+    if (input.notifyApplicant) {
+      await this.notifications.interviewScheduled({
+        applicationId: id,
+        fullName: application.fullName,
+        email: application.email,
+        jobTitle: application.job?.title ?? null,
+        scheduledAt: interview.scheduledAt,
+        timezone: interview.timezone,
+        mode: interview.mode,
+        meetingLink: interview.meetingLink,
+        location: interview.location,
+        instructions: interview.instructions,
+        version: interview.version,
+        rescheduleReason: interview.rescheduleReason,
+      });
     }
     return this.getApplication(id);
   }

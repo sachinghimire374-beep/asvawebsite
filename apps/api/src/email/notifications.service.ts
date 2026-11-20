@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { LABELS, type ApplicationStatus } from '@asva/shared';
+import { formatZonedDateTime, LABELS, type ApplicationStatus, type InterviewMode } from '@asva/shared';
 import { ENV, type Env } from '../config/env.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { EmailService } from './email.service.js';
@@ -9,6 +9,27 @@ import { renderEmail } from './templates.js';
  * Composes and enqueues every transactional email. Failures here never fail the originating
  * request — submissions are already persisted — but they are logged.
  */
+/**
+ * Public brand name used in candidate-facing subject lines. The legal entity name from
+ * settings (`general.companyName`) is still used in the body and footer.
+ */
+const BRAND = 'ASVA Innovation Lab';
+
+export interface InterviewNotification {
+  applicationId: string;
+  fullName: string;
+  email: string;
+  jobTitle: string | null;
+  scheduledAt: Date;
+  timezone: string;
+  mode: InterviewMode;
+  meetingLink: string | null;
+  location: string | null;
+  instructions: string | null;
+  version: number;
+  rescheduleReason: string | null;
+}
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -124,24 +145,84 @@ export class NotificationsService {
         }),
         'application.notification',
       );
-      if (notifications.sendSubmitterConfirmations) {
-        await this.email.enqueue(
-          a.email,
-          renderEmail(`Application received — ${company}`, {
-            companyName: company,
-            siteUrl: site,
-            preheader: `Thank you for applying: ${role}`,
-            heading: `Thank you for applying, ${a.fullName}`,
-            paragraphs: [`We have received your application for: ${role}.`, 'Our team reviews every application carefully. We will contact you if your profile matches the role.'],
-            footerNote: 'You are receiving this because you submitted a job application on our website.',
-          }),
-          'application.confirmation',
-        );
-      }
+      // Always acknowledged: a candidate who uploaded a CV is told it arrived. The dedupe key
+      // is the application id, so a retried submission never produces a second confirmation.
+      await this.email.enqueue(
+        a.email,
+        renderEmail(`Application Received – ${BRAND}`, {
+          companyName: company,
+          siteUrl: site,
+          preheader: `We have received your application and CV for ${role}.`,
+          heading: `Thank you for applying, ${a.fullName}`,
+          paragraphs: [
+            `We have successfully received your application and your CV for the position of ${role}.`,
+            'Thank you for your interest in joining our team.',
+            'Our recruitment team will review your application carefully and will contact you regarding the further steps of the selection process.',
+          ],
+          rows: [['Applicant', a.fullName], ['Position applied for', role], ['CV / resume', 'Received successfully']],
+          signOff: ['Kind regards,', `Recruitment Team — ${BRAND}`],
+          footerNote: 'You are receiving this because you submitted a job application on our website.',
+        }),
+        'application.confirmation',
+        { dedupeKey: `application.confirmation:${a.id}`, applicationId: a.id },
+      );
     });
   }
 
-  applicationStatusChanged(a: { fullName: string; email: string; jobTitle: string | null; status: ApplicationStatus }) {
+  /**
+   * Interview invitation, or an updated-schedule notice when `version` is above 1. The dedupe
+   * key includes the version so each distinct schedule mails exactly once, however many times
+   * the admin saves or the request is retried.
+   */
+  interviewScheduled(i: InterviewNotification) {
+    return this.safely('interview', async () => {
+      const { company, site } = await this.context();
+      const role = i.jobTitle ?? 'the position you applied for';
+      const updated = i.version > 1;
+      const when = formatZonedDateTime(i.scheduledAt, i.timezone);
+      const where: [string, string | null] = i.mode === 'ONLINE' ? ['Meeting link', i.meetingLink] : ['Location', i.location];
+      await this.email.enqueue(
+        i.email,
+        renderEmail(`Interview Invitation${updated ? ' (Updated)' : ''} – ${BRAND}`, {
+          companyName: company,
+          siteUrl: site,
+          preheader: `${updated ? 'Updated schedule: ' : ''}${when}`,
+          notice: updated ? 'Updated interview schedule — this replaces the details sent to you earlier.' : undefined,
+          heading: updated ? `Your interview has been rescheduled, ${i.fullName}` : `You are invited to an interview, ${i.fullName}`,
+          paragraphs: [
+            updated
+              ? `Following your application for ${role}, the schedule for your interview with us has been updated. Please use the details below; they replace any earlier arrangement.`
+              : `Thank you for your interest in ${role}. We are pleased to invite you to an interview with our recruitment team.`,
+            ...(i.rescheduleReason ? [`Reason for the change: ${i.rescheduleReason}`] : []),
+            'Please find the interview details below.',
+          ],
+          rows: [
+            ['Applicant', i.fullName],
+            ['Position applied for', i.jobTitle ?? 'General application'],
+            ['Date & time', when],
+            ['Time zone', i.timezone],
+            ['Interview mode', LABELS.interviewMode[i.mode]],
+            where,
+            ['Additional instructions', i.instructions],
+          ],
+          ...(i.mode === 'ONLINE' && i.meetingLink ? { button: { label: 'Join the interview', href: i.meetingLink } } : {}),
+          signOff: [
+            'Please reply to this email if you are unable to attend at the scheduled time so we can make other arrangements.',
+            '',
+            'We look forward to speaking with you.',
+            '',
+            'Kind regards,',
+            `Recruitment Team — ${BRAND}`,
+          ],
+          footerNote: 'You are receiving this because you applied for a position with us.',
+        }),
+        updated ? 'interview.rescheduled' : 'interview.invitation',
+        { dedupeKey: `interview.invitation:${i.applicationId}:v${i.version}`, applicationId: i.applicationId },
+      );
+    });
+  }
+
+  applicationStatusChanged(a: { id: string; fullName: string; email: string; jobTitle: string | null; status: ApplicationStatus }) {
     return this.safely('application-status', async () => {
       const { company, site } = await this.context();
       const role = a.jobTitle ?? 'your application';
@@ -165,6 +246,7 @@ export class NotificationsService {
           footerNote: 'You are receiving this because you applied for a position with us.',
         }),
         'application.status',
+        { dedupeKey: `application.status:${a.id}:${a.status}`, applicationId: a.id },
       );
     });
   }

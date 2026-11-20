@@ -106,6 +106,24 @@ exponential back-off (max 5 attempts). If SMTP is not configured, messages are m
 `SKIPPED` and a warning is logged. The system never reports an email as sent when it was
 not. Submissions are stored independently of email delivery.
 
+`EmailMessage.dedupeKey` is unique and makes delivery idempotent: a retried request or a
+duplicated submission re-uses the same key, so the second enqueue is dropped instead of
+sending a second copy. Candidate-facing mail also carries `applicationId`, which is what
+drives the per-application delivery panel in the admin. A message that ended `FAILED` (or
+`SKIPPED`) can be re-queued by an admin with `email.retry`; `SENT` messages cannot.
+
+## Interview scheduling
+
+A shortlisted candidate gets one `Interview` row (unique per application). Each change
+archives the outgoing details to `InterviewRevision` and increments `version`, so previous
+schedules stay auditable. The schedule, the `INTERVIEW` status change and the audit entry are
+written in a single transaction; the invitation is only enqueued after it commits, keyed by
+`interview.invitation:<applicationId>:v<version>`. Re-saving an unchanged schedule is a no-op.
+
+`scheduledAt` is a UTC instant and `timezone` records the wall clock the admin typed
+(default `Asia/Kathmandu`), so times render identically wherever the API runs. The conversion
+lives in `@asva/shared` (`zonedTimeToUtc` / `utcToZonedParts`) and is shared by both apps.
+
 ## Background jobs
 
 `@nestjs/schedule` cron jobs, each guarded by a PostgreSQL advisory lock so that multiple API

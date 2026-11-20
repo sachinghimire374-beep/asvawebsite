@@ -118,6 +118,117 @@ describe('Public forms, leads and careers', () => {
     await api().get('/api/v1/jobs/test-engineer').expect(404);
   });
 
+  it('runs the full interview workflow: schedule, reschedule, retry and authorisation', async () => {
+    const job = await prisma.job.create({
+      data: { title: 'Interview Role', slug: 'interview-role', department: 'Engineering', location: 'Kathmandu', employmentType: 'FULL_TIME', summary: 'Role', status: 'OPEN', publishedAt: new Date() },
+    });
+    const email = 'candidate@example.com';
+    const payload = { fullName: 'Candidate Two', email, phone: '+977 9822222222', consent: true };
+
+    // 1. The application and CV are persisted, and the confirmation email is queued exactly once.
+    await api()
+      .post(`/api/v1/jobs/${job.id}/applications`)
+      .field('payload', JSON.stringify(payload))
+      .attach('resume', PDF, { filename: 'cv.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    const application = await prisma.jobApplication.findFirstOrThrow({ where: { email }, include: { resume: true } });
+    expect(application.resumeId).toBeTruthy();
+    expect(application.resume?.purpose).toBe('RESUME');
+    const confirmations = await prisma.emailMessage.findMany({ where: { applicationId: application.id, category: 'application.confirmation' } });
+    expect(confirmations).toHaveLength(1);
+    expect(confirmations[0]!.subject).toBe('Application Received \u2013 ASVA Innovation Lab');
+    expect(confirmations[0]!.html).toContain('Interview Role');
+    expect(confirmations[0]!.dedupeKey).toBe(`application.confirmation:${application.id}`);
+
+    const hr = await login(app, (await createUser(prisma, ['HR_MANAGER'])).email);
+    const url = `/api/v1/admin/applications/${application.id}/interview`;
+    const slot = { date: '2030-03-04', time: '14:30', mode: 'ONLINE', meetingLink: 'https://meet.example.com/abc', instructions: 'Bring a photo ID.' };
+
+    // 2. An interview cannot be scheduled before the candidate is shortlisted.
+    const tooEarly = await hr.put(url).send(slot).expect(400);
+    expect(tooEarly.body.error.code).toBe('NOT_SCHEDULABLE');
+
+    await hr.patch(`/api/v1/admin/applications/${application.id}`).send({ status: 'UNDER_REVIEW' }).expect(200);
+    await hr.patch(`/api/v1/admin/applications/${application.id}`).send({ status: 'SHORTLISTED' }).expect(200);
+
+    // 3. Server-side validation: an online interview needs a link, a past slot is refused.
+    await hr.put(url).send({ ...slot, meetingLink: undefined }).expect(400);
+    await hr.put(url).send({ ...slot, mode: 'ONSITE', meetingLink: undefined }).expect(400);
+    const past = await hr.put(url).send({ ...slot, date: '2020-01-01' }).expect(400);
+    expect(past.body.error.code).toBe('INTERVIEW_IN_PAST');
+
+    // 4. Scheduling stores the interview, advances the status and queues the invitation.
+    const scheduled = await hr.put(url).send(slot).expect(200);
+    expect(scheduled.body.data.status).toBe('INTERVIEW');
+    expect(scheduled.body.data.interview.version).toBe(1);
+    // 14:30 in Asia/Kathmandu (UTC+05:45) is 08:45 UTC.
+    expect(new Date(scheduled.body.data.interview.scheduledAt).toISOString()).toBe('2030-03-04T08:45:00.000Z');
+    expect(scheduled.body.data.interview.timezone).toBe('Asia/Kathmandu');
+    expect(scheduled.body.data.interview.date).toBe('2030-03-04');
+    expect(scheduled.body.data.interview.time).toBe('14:30');
+
+    const invitation = await prisma.emailMessage.findFirstOrThrow({ where: { applicationId: application.id, category: 'interview.invitation' } });
+    expect(invitation.subject).toBe('Interview Invitation \u2013 ASVA Innovation Lab');
+    expect(invitation.toAddress).toBe(email);
+    for (const part of [invitation.html, invitation.text]) {
+      expect(part).toContain('Candidate Two');
+      expect(part).toContain('Interview Role');
+      expect(part).toContain('4 March 2030');
+      expect(part).toContain('02:30 pm');
+      expect(part).toContain('Online');
+      expect(part).toContain('https://meet.example.com/abc');
+      expect(part).toContain('Bring a photo ID.');
+    }
+
+    // 5. Re-sending an unchanged schedule is a no-op: no new version, no second invitation.
+    const resent = await hr.put(url).send(slot).expect(200);
+    expect(resent.body.data.interview.version).toBe(1);
+    expect(resent.body.data.interview.revisions).toHaveLength(0);
+    expect(await prisma.emailMessage.count({ where: { applicationId: application.id, category: 'interview.invitation' } })).toBe(1);
+
+    // 6. Rescheduling archives the old slot and sends a clearly-marked updated invitation.
+    const moved = await hr
+      .put(url)
+      .send({ date: '2030-03-06', time: '11:00', mode: 'ONSITE', location: 'ASVA office, Kathmandu', rescheduleReason: 'Panel unavailable' })
+      .expect(200);
+    expect(moved.body.data.interview.mode).toBe('ONSITE');
+    expect(moved.body.data.interview.location).toBe('ASVA office, Kathmandu');
+    // A mode change clears the stale link rather than leaving both set.
+    expect(moved.body.data.interview.meetingLink).toBeNull();
+    expect(moved.body.data.interview.revisions.length).toBeGreaterThanOrEqual(1);
+    expect(moved.body.data.interview.revisions[0].meetingLink).toBe('https://meet.example.com/abc');
+
+    const updated = await prisma.emailMessage.findFirstOrThrow({ where: { applicationId: application.id, category: 'interview.rescheduled' } });
+    expect(updated.subject).toBe('Interview Invitation (Updated) \u2013 ASVA Innovation Lab');
+    expect(updated.html).toContain('Updated interview schedule');
+    expect(updated.text).toContain('ASVA office, Kathmandu');
+    expect(updated.text).toContain('Panel unavailable');
+
+    // 7. The audit trail records who scheduled and who rescheduled.
+    expect(await prisma.auditLog.count({ where: { targetId: application.id, action: 'application.interview_scheduled' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { targetId: application.id, action: 'application.interview_rescheduled' } })).toBeGreaterThanOrEqual(1);
+
+    // 8. SMTP is not configured in tests: nothing claims to be sent, and the data survives.
+    const queued = await prisma.emailMessage.findMany({ where: { applicationId: application.id } });
+    expect(queued.every((m) => m.status === 'SKIPPED' && m.sentAt === null)).toBe(true);
+    expect(await prisma.interview.count({ where: { applicationId: application.id } })).toBe(1);
+
+    // A retry is refused with a clear reason while SMTP is unconfigured — and never lies about sending.
+    const retried = await hr.post(`/api/v1/admin/email-messages/${invitation.id}/retry`).expect(400);
+    expect(retried.body.error.code).toBe('SMTP_NOT_CONFIGURED');
+    expect((await prisma.emailMessage.findUniqueOrThrow({ where: { id: invitation.id } })).status).toBe('SKIPPED');
+
+    // 9. Authorisation: a user without applications.interview cannot schedule or reschedule.
+    const sales = await login(app, (await createUser(prisma, ['SALES_MANAGER'])).email);
+    await sales.put(url).send(slot).expect(403);
+    await sales.post(`/api/v1/admin/email-messages/${invitation.id}/retry`).expect(403);
+    // An anonymous request is rejected outright.
+    await api().put(url).send(slot).expect(401);
+    // The schedule is untouched by the rejected attempts.
+    const final = await prisma.interview.findUniqueOrThrow({ where: { applicationId: application.id } });
+    expect(final.mode).toBe('ONSITE');
+  });
+
   it('runs a double opt-in newsletter flow without revealing existing subscribers', async () => {
     const first = await api().post('/api/v1/newsletter/subscribe').send({ email: 'reader@example.com', consent: true }).expect(200);
     const again = await api().post('/api/v1/newsletter/subscribe').send({ email: 'reader@example.com', consent: true }).expect(200);

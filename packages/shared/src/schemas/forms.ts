@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   APPLICATION_STATUSES,
+  DEFAULT_INTERVIEW_TIMEZONE,
+  INTERVIEW_MODES,
   BUDGET_RANGES,
   LEAD_STATUSES,
   PREFERRED_CONTACT_METHODS,
@@ -19,6 +21,7 @@ import {
   spamFields,
 } from './common.js';
 import { TIMELINES } from '../enums.js';
+import { isValidTimeZone } from '../utils.js';
 
 const consentSchema = z.literal(true, { error: 'Please accept the privacy policy to continue' });
 
@@ -111,6 +114,40 @@ export const applicationUpdateSchema = z.object({
   notifyApplicant: z.boolean().default(false),
 });
 export type ApplicationUpdateInput = z.input<typeof applicationUpdateSchema>;
+
+/**
+ * Interview scheduling / rescheduling. Date and time are wall-clock values in `timezone`;
+ * the API converts them to a UTC instant before storing. ONLINE needs a meeting link,
+ * ONSITE needs a physical location — enforced here so both apps share one rule.
+ */
+export const interviewScheduleSchema = z
+  .object({
+    date: z.iso.date('Pick an interview date'),
+    time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time such as 14:30'),
+    timezone: z
+      .string()
+      .max(60)
+      .default(DEFAULT_INTERVIEW_TIMEZONE)
+      .refine(isValidTimeZone, 'Unknown time zone'),
+    mode: z.enum(INTERVIEW_MODES, { error: 'Choose an interview mode' }),
+    meetingLink: optionalHttpUrl,
+    location: optionalText(300),
+    instructions: optionalText(2000),
+    /** Shown to the candidate on a reschedule, and kept on the interview record. */
+    rescheduleReason: optionalText(500),
+    notifyApplicant: z.boolean().default(true),
+  })
+  .refine((v) => v.mode !== 'ONLINE' || Boolean(v.meetingLink), {
+    error: 'A meeting link is required for an online interview',
+    path: ['meetingLink'],
+  })
+  .refine((v) => v.mode !== 'ONSITE' || Boolean(v.location), {
+    error: 'A location is required for an on-site interview',
+    path: ['location'],
+  });
+export type InterviewScheduleInput = z.input<typeof interviewScheduleSchema>;
 
 export const applicationQuerySchema = listQuerySchema.extend({
   status: z.enum(APPLICATION_STATUSES).optional(),

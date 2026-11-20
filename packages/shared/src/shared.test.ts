@@ -5,10 +5,13 @@ import {
   checkPasswordStrength,
   contactSubmissionSchema,
   csvCell,
+  DEFAULT_INTERVIEW_TIMEZONE,
   DEFAULT_ROLES,
   DEFAULT_SETTINGS,
   hasPermission,
+  interviewScheduleSchema,
   isPubliclyVisible,
+  isValidTimeZone,
   isReservedSlug,
   isSafeHref,
   projectInquirySchema,
@@ -16,6 +19,8 @@ import {
   SETTINGS_SCHEMAS,
   slugify,
   SETTINGS_GROUPS,
+  utcToZonedParts,
+  zonedTimeToUtc,
 } from './index.js';
 
 describe('slugify', () => {
@@ -130,6 +135,60 @@ describe('validation', () => {
       const result = SETTINGS_SCHEMAS[group].safeParse(DEFAULT_SETTINGS[group]);
       expect(result.success, `${group}: ${JSON.stringify(!result.success && result.error.issues)}`).toBe(true);
     }
+  });
+});
+
+describe('interview scheduling', () => {
+  it('converts Kathmandu wall-clock time to a UTC instant and back', () => {
+    const utc = zonedTimeToUtc('2026-12-05', '14:30', DEFAULT_INTERVIEW_TIMEZONE);
+    // Nepal is UTC+05:45 all year, so 14:30 local is 08:45 UTC.
+    expect(utc.toISOString()).toBe('2026-12-05T08:45:00.000Z');
+    expect(utcToZonedParts(utc, DEFAULT_INTERVIEW_TIMEZONE)).toEqual({ date: '2026-12-05', time: '14:30' });
+  });
+
+  it('round-trips midnight and zones that observe daylight saving', () => {
+    const midnight = zonedTimeToUtc('2026-12-05', '00:00', DEFAULT_INTERVIEW_TIMEZONE);
+    expect(utcToZonedParts(midnight, DEFAULT_INTERVIEW_TIMEZONE)).toEqual({ date: '2026-12-05', time: '00:00' });
+    // New York is UTC-4 in July (EDT) and UTC-5 in January (EST).
+    expect(zonedTimeToUtc('2026-07-01', '09:00', 'America/New_York').toISOString()).toBe('2026-07-01T13:00:00.000Z');
+    expect(zonedTimeToUtc('2026-01-15', '09:00', 'America/New_York').toISOString()).toBe('2026-01-15T14:00:00.000Z');
+  });
+
+  it('rejects unknown time zones', () => {
+    expect(isValidTimeZone(DEFAULT_INTERVIEW_TIMEZONE)).toBe(true);
+    expect(isValidTimeZone('Nowhere/Invented')).toBe(false);
+  });
+
+  it('defaults to Asia/Kathmandu and requires a link online, a location on-site', () => {
+    const base = { date: '2026-12-05', time: '14:30', instructions: 'Bring a photo ID.' };
+    const online = interviewScheduleSchema.safeParse({ ...base, mode: 'ONLINE', meetingLink: 'https://meet.example.com/abc' });
+    expect(online.success).toBe(true);
+    expect(online.success && online.data.timezone).toBe(DEFAULT_INTERVIEW_TIMEZONE);
+    expect(online.success && online.data.notifyApplicant).toBe(true);
+
+    const onlineNoLink = interviewScheduleSchema.safeParse({ ...base, mode: 'ONLINE' });
+    expect(onlineNoLink.success).toBe(false);
+    expect(onlineNoLink.success === false && onlineNoLink.error.issues[0]?.path).toEqual(['meetingLink']);
+
+    const onsiteNoPlace = interviewScheduleSchema.safeParse({ ...base, mode: 'ONSITE' });
+    expect(onsiteNoPlace.success).toBe(false);
+    expect(onsiteNoPlace.success === false && onsiteNoPlace.error.issues[0]?.path).toEqual(['location']);
+
+    expect(interviewScheduleSchema.safeParse({ ...base, mode: 'ONSITE', location: 'Kathmandu office' }).success).toBe(true);
+  });
+
+  it('rejects malformed times, dates and modes', () => {
+    const ok = { date: '2026-12-05', mode: 'ONLINE', meetingLink: 'https://meet.example.com/abc' };
+    expect(interviewScheduleSchema.safeParse({ ...ok, time: '2:30 pm' }).success).toBe(false);
+    expect(interviewScheduleSchema.safeParse({ ...ok, time: '25:00' }).success).toBe(false);
+    expect(interviewScheduleSchema.safeParse({ ...ok, time: '14:30', date: '05/12/2026' }).success).toBe(false);
+    expect(interviewScheduleSchema.safeParse({ ...ok, time: '14:30', mode: 'PHONE' }).success).toBe(false);
+    expect(interviewScheduleSchema.safeParse({ ...ok, time: '14:30', timezone: 'Nowhere/Invented' }).success).toBe(false);
+  });
+
+  it('allows only shortlist-to-interview progress in the workflow', () => {
+    expect(canTransitionApplication('SHORTLISTED', 'INTERVIEW')).toBe(true);
+    expect(canTransitionApplication('RECEIVED', 'INTERVIEW')).toBe(false);
   });
 });
 

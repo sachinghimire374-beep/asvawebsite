@@ -39,6 +39,8 @@ export const envSchema = z
     SMTP_USER: optional,
     SMTP_PASSWORD: optional,
     EMAIL_FROM: optional,
+    /** Display name for the sender, e.g. `ASVA Innovation Lab <noreply@asva.com.np>`. */
+    EMAIL_FROM_NAME: optional,
     EMAIL_REPLY_TO: optional,
 
     STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
@@ -101,6 +103,19 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
 export function isEmailConfigured(env: Env): boolean {
   return Boolean(env.SMTP_HOST && env.EMAIL_FROM);
+}
+
+/**
+ * The From header. EMAIL_FROM may already carry a display name (`Name <addr>`); when it is a
+ * bare address and EMAIL_FROM_NAME is set, the two are combined. Quotes in the name are
+ * stripped so it can never break out of the header.
+ */
+export function emailFrom(env: Env): string | undefined {
+  const address = env.EMAIL_FROM?.trim();
+  if (!address) return undefined;
+  const name = env.EMAIL_FROM_NAME?.replace(/["\r\n<>]/g, '').trim();
+  if (!name || address.includes('<')) return address;
+  return `"${name}" <${address}>`;
 }
 
 export function allowedOrigins(env: Env): string[] {

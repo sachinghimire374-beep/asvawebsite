@@ -32,6 +32,7 @@ export const PERMISSIONS = {
   APPLICATIONS_READ: 'applications.read',
   APPLICATIONS_UPDATE: 'applications.update',
   APPLICATIONS_RESUME: 'applications.resume',
+  APPLICATIONS_INTERVIEW: 'applications.interview',
   APPLICATIONS_DELETE: 'applications.delete',
 
   SETTINGS_MANAGE: 'settings.manage',
@@ -39,6 +40,7 @@ export const PERMISSIONS = {
   ROLES_MANAGE: 'roles.manage',
   AUDIT_READ: 'audit.read',
   EMAIL_READ: 'email.read',
+  EMAIL_RETRY: 'email.retry',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -70,12 +72,14 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'applications.read': { group: 'Careers', description: 'View job applications' },
   'applications.update': { group: 'Careers', description: 'Update application status and notes' },
   'applications.resume': { group: 'Careers', description: 'Download applicant resumes' },
+  'applications.interview': { group: 'Careers', description: 'Schedule and reschedule candidate interviews' },
   'applications.delete': { group: 'Careers', description: 'Permanently delete applications' },
   'settings.manage': { group: 'System', description: 'Change global website settings' },
   'users.manage': { group: 'System', description: 'Invite, edit and deactivate admin users' },
   'roles.manage': { group: 'System', description: 'Change role permissions' },
   'audit.read': { group: 'System', description: 'View audit logs' },
   'email.read': { group: 'System', description: 'View the email delivery log' },
+  'email.retry': { group: 'System', description: 'Re-queue failed notification emails for delivery' },
 };
 
 export const ROLE_KEYS = ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER'] as const;
@@ -127,6 +131,9 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; description: string;
       P.APPLICATIONS_READ,
       P.APPLICATIONS_UPDATE,
       P.APPLICATIONS_RESUME,
+      P.APPLICATIONS_INTERVIEW,
+      P.EMAIL_READ,
+      P.EMAIL_RETRY,
     ],
   },
 };

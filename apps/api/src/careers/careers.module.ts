@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
-import { applicationQuerySchema, applicationUpdateSchema, JOB_STATUSES, jobApplicationSchema, jobInputSchema, listQuerySchema, PERMISSIONS } from '@asva/shared';
+import { applicationQuerySchema, applicationUpdateSchema, interviewScheduleSchema, JOB_STATUSES, jobApplicationSchema, jobInputSchema, listQuerySchema, PERMISSIONS } from '@asva/shared';
 import { z } from 'zod';
 import { CurrentUser, Public, RequirePermissions } from '../common/decorators.js';
 import { readPayload } from '../common/multipart.js';
@@ -17,6 +17,7 @@ class JobDto extends createZodDto(jobInputSchema) {}
 class JobQueryDto extends createZodDto(listQuerySchema.extend({ status: z.enum(JOB_STATUSES).optional() })) {}
 class ApplicationUpdateDto extends createZodDto(applicationUpdateSchema) {}
 class ApplicationQueryDto extends createZodDto(applicationQuerySchema) {}
+class InterviewDto extends createZodDto(interviewScheduleSchema) {}
 
 const applicationBody = {
   schema: {
@@ -127,6 +128,14 @@ export class CareersController {
   @ApiZodBody(ApplicationUpdateDto)
   updateApplication(@Param('id', ParseUUIDPipe) id: string, @Body() body: ApplicationUpdateDto, @CurrentUser() user: Principal, @Req() req: AppRequest) {
     return this.careers.updateApplication(id, body, user, requestMeta(req));
+  }
+
+  @Put('admin/applications/:id/interview')
+  @RequirePermissions(PERMISSIONS.APPLICATIONS_INTERVIEW)
+  @ApiZodBody(InterviewDto)
+  @ApiOperation({ summary: 'Schedule or reschedule the interview for a shortlisted applicant and email the invitation' })
+  scheduleInterview(@Param('id', ParseUUIDPipe) id: string, @Body() body: InterviewDto, @CurrentUser() user: Principal, @Req() req: AppRequest) {
+    return this.careers.scheduleInterview(id, body, user, requestMeta(req));
   }
 
   @Get('admin/applications/:id/resume')

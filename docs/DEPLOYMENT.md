@@ -32,7 +32,10 @@ Use separate **development**, **staging** and **production** environments, each 
 2. **Configure API environment** (see `.env.example`):
    - `NODE_ENV=production`, `DATABASE_URL` (with `sslmode=require`), `FRONTEND_URL=https://your-domain`
    - fresh `JWT_ACCESS_SECRET`, `TOKEN_HASH_SECRET`, `REVALIDATE_SECRET`
-   - `STORAGE_PROVIDER=s3` and `STORAGE_*`; `SMTP_*`, `EMAIL_FROM`
+   - `STORAGE_PROVIDER=s3` and `STORAGE_*`; `SMTP_*`, `EMAIL_FROM`, `EMAIL_FROM_NAME`
+     (candidate mail is sent as `EMAIL_FROM_NAME <EMAIL_FROM>`, e.g. `ASVA Innovation Lab
+     <noreply@asva.com.np>`; the sending domain needs SPF, DKIM and DMARC records or the
+     invitations will land in spam)
    - `WEB_REVALIDATE_URL=https://your-domain/api/revalidate`
    - `TRUST_PROXY` = number of proxies/load balancers in front of the API
    - `SWAGGER_ENABLED=false` unless you protect `/api/docs` at the proxy

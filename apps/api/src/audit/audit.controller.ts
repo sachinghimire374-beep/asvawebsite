@@ -1,10 +1,11 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { EMAIL_STATUSES, listQuerySchema, PERMISSIONS } from '@asva/shared';
 import { z } from 'zod';
 import { RequirePermissions } from '../common/decorators.js';
 import { paginate, pageArgs } from '../common/http.js';
 import { ApiZodQuery, createZodDto } from '../common/zod.js';
+import { EmailService } from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 class AuditQueryDto extends createZodDto(
@@ -22,7 +23,10 @@ class EmailQueryDto extends createZodDto(listQuerySchema.extend({ status: z.enum
 @ApiTags('Audit & email log')
 @Controller('admin')
 export class AuditController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly email: EmailService,
+  ) {}
 
   @Get('audit-logs')
   @RequirePermissions(PERMISSIONS.AUDIT_READ)
@@ -64,5 +68,12 @@ export class AuditController {
       this.prisma.emailMessage.count({ where }),
     ]);
     return paginate(items, total, q.page, q.pageSize);
+  }
+
+  @Post('email-messages/:id/retry')
+  @RequirePermissions(PERMISSIONS.EMAIL_RETRY)
+  @ApiOperation({ summary: 'Re-queue a failed or skipped email for immediate delivery' })
+  retry(@Param('id', ParseUUIDPipe) id: string) {
+    return this.email.retry(id);
   }
 }

@@ -50,6 +50,11 @@ enum ApplicationStatus {
   WITHDRAWN
 }
 
+enum InterviewMode {
+  ONLINE
+  ONSITE
+}
+
 enum JobStatus {
   DRAFT
   OPEN
@@ -158,6 +163,7 @@ model AdminUser {
   pageRevisions       PageRevision[]
   uploadedMedia       MediaAsset[]
   approvedTestimonials Testimonial[]
+  scheduledInterviews Interview[]
 
   @@map("admin_users")
 }
@@ -506,11 +512,61 @@ model JobApplication {
   updatedAt     DateTime          @updatedAt
   job           Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
   resume        MediaAsset?       @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  interview     Interview?
+  emails        EmailMessage[]
 
   @@index([jobId, status])
   @@index([status, createdAt])
   @@index([email])
   @@map("job_applications")
+}
+
+/// The current interview schedule for an application. One per application; each change is
+/// archived to InterviewRevision so the previous details stay auditable.
+model Interview {
+  id               String        @id @default(uuid()) @db.Uuid
+  applicationId    String        @unique @db.Uuid
+  /// UTC instant; `timezone` records the wall clock the admin actually entered.
+  scheduledAt      DateTime
+  timezone         String        @default("Asia/Kathmandu")
+  mode             InterviewMode
+  meetingLink      String?
+  location         String?
+  instructions     String?
+  /// 1 for the original invitation; incremented on every reschedule.
+  version          Int           @default(1)
+  rescheduleReason String?
+  scheduledById    String?       @db.Uuid
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  application JobApplication      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  scheduledBy AdminUser?          @relation(fields: [scheduledById], references: [id], onDelete: SetNull)
+  revisions   InterviewRevision[]
+
+  @@index([scheduledAt])
+  @@map("interviews")
+}
+
+/// Immutable snapshot of an interview schedule that has been superseded by a reschedule.
+model InterviewRevision {
+  id               String        @id @default(uuid()) @db.Uuid
+  interviewId      String        @db.Uuid
+  scheduledAt      DateTime
+  timezone         String
+  mode             InterviewMode
+  meetingLink      String?
+  location         String?
+  instructions     String?
+  version          Int
+  rescheduleReason String?
+  replacedAt       DateTime      @default(now())
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@unique([interviewId, version])
+  @@index([interviewId])
+  @@map("interview_revisions")
 }
 
 // ============================================================ Leads & contact
@@ -686,6 +742,11 @@ model Redirect {
 
 model EmailMessage {
   id            String      @id @default(uuid()) @db.Uuid
+  /// Idempotency key: a second enqueue with the same key is ignored, so a retried request or
+  /// a duplicate submission can never send the same notification twice.
+  dedupeKey     String?     @unique
+  /// Set for candidate-facing mail so the admin can see delivery status on the application.
+  applicationId String?     @db.Uuid
   toAddress     String
   subject       String
   html          String
@@ -699,8 +760,11 @@ model EmailMessage {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
+  application JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
   @@index([status, nextAttemptAt])
   @@index([createdAt])
+  @@index([applicationId, createdAt])
   @@map("email_messages")
 }
 
