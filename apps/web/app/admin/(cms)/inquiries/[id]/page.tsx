@@ -9,6 +9,7 @@ import { use, useState } from 'react';
 import { toast } from 'sonner';
 import { formatFileSize, LABELS, PERMISSIONS, type LeadStatus } from '@asva/shared';
 import { RequirePermission, useAuth } from '@/components/admin/auth';
+import { ConvertInquiryCard } from '@/components/admin/convert-inquiry';
 import { StatusBadge } from '@/components/admin/ui';
 import { Button } from '@/components/ui/button';
 import { Label, NativeSelect, Textarea } from '@/components/ui/form-controls';
@@ -23,6 +24,7 @@ const ACTIVITY_TEXT: Record<string, (a: any) => string> = {
   ASSIGNED: (a) => (a.toValue ? 'Lead assigned' : 'Lead unassigned'),
   NOTE_ADDED: () => 'Internal note added',
   EXPORTED: () => 'Included in an export',
+  CONVERTED: (a) => `Converted into the client “${a.toValue}”`,
 };
 
 export default function InquiryDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -180,6 +182,13 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
               </NativeSelect>
             </div>
           </Card>
+          <ConvertInquiryCard
+            inquiry={inquiry}
+            onConverted={() => {
+              void qc.invalidateQueries({ queryKey: key });
+              void qc.invalidateQueries({ queryKey: ['/admin/clients'] });
+            }}
+          />
           <Card className="p-5">
             <h2 className="font-semibold">Activity</h2>
             <ol className="mt-3 space-y-3 border-l pl-4">

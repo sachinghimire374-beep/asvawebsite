@@ -38,6 +38,7 @@ enum InquiryActivityType {
   ASSIGNED
   NOTE_ADDED
   EXPORTED
+  CONVERTED
 }
 
 enum ApplicationStatus {
@@ -627,6 +628,8 @@ model ProjectInquiry {
   assignedTo         AdminUser?             @relation("InquiryAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   notes              InquiryNote[]
   activities         InquiryActivity[]
+  /// Set once the won lead has been turned into a portal account, so the funnel stays traceable.
+  clientAccount      ClientAccount?
 
   @@index([status, createdAt])
   @@index([assignedToId])
@@ -849,6 +852,8 @@ model ClientAccount {
   id           String              @id @default(uuid()) @db.Uuid
   name         String
   slug         String              @unique
+  /// The won project inquiry this client came from, when it was created by conversion.
+  inquiryId    String?             @unique @db.Uuid
   contactEmail String?
   contactPhone String?
   status       ClientAccountStatus @default(ACTIVE)
@@ -856,8 +861,9 @@ model ClientAccount {
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
-  users ClientUser[]
-  sites ClientSite[]
+  users   ClientUser[]
+  sites   ClientSite[]
+  inquiry ProjectInquiry? @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
 
   @@index([status, name])
   @@map("client_accounts")

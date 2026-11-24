@@ -6,6 +6,7 @@ import {
   type ClientSiteValues,
   type ClientSiteSecretsValues,
   type ClientUserInviteValues,
+  type InquiryConversionValues,
   type ClientUserUpdateValues,
   type ListQuery,
 } from '@asva/shared';
@@ -149,6 +150,110 @@ export class ClientAdminService {
     });
   }
 
+  /**
+   * Turns a won project inquiry into a working portal client in one transaction: the account, its
+   * first website, and an OWNER login. This is the handoff from the sales pipeline to the portal.
+   *
+   * The account, site and user are created together or not at all, so a failure halfway cannot
+   * leave a client account with no website or a website nobody can reach. The invitation email is
+   * sent only *after* the transaction commits — enqueuing inside it could promise a login for a
+   * client that was then rolled back.
+   */
+  async convertInquiry(inquiryId: string, body: InquiryConversionValues, actor: Principal, meta: RequestMeta) {
+    const inquiry = await this.prisma.projectInquiry.findUnique({
+      where: { id: inquiryId },
+      select: { id: true, status: true, fullName: true, email: true, phone: true, companyName: true, clientAccount: { select: { id: true, name: true } } },
+    });
+    if (!inquiry) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Project inquiry not found.' });
+
+    // Guard the funnel: only a won lead becomes a client, and only once.
+    if (inquiry.clientAccount) {
+      throw new ConflictException({
+        code: 'ALREADY_CONVERTED',
+        message: `This inquiry has already been converted into the client "${inquiry.clientAccount.name}".`,
+        details: [{ path: 'inquiryId', message: 'Already converted' }],
+      });
+    }
+    if (inquiry.status !== 'WON') {
+      throw new BadRequestException({
+        code: 'INQUIRY_NOT_WON',
+        message: 'Mark the inquiry as Won before converting it into a client.',
+        details: [{ path: 'status', message: `Current status is ${inquiry.status}` }],
+      });
+    }
+
+    // Check both uniqueness rules up front so the form can show a field error instead of a 500.
+    await this.assertSlugFree(body.slug);
+    const emailClash = await this.prisma.clientUser.findUnique({ where: { email: body.ownerEmail }, select: { id: true } });
+    if (emailClash) {
+      throw new ConflictException({
+        code: 'EMAIL_IN_USE',
+        message: 'A client portal user with that email already exists.',
+        details: [{ path: 'ownerEmail', message: 'Already in use' }],
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const account = await tx.clientAccount.create({
+        data: {
+          name: body.accountName,
+          slug: body.slug,
+          contactEmail: inquiry.email,
+          contactPhone: inquiry.phone,
+          inquiryId: inquiry.id,
+          notes: `Converted from project inquiry on ${new Date().toISOString().slice(0, 10)} by ${actor.name}.`,
+        },
+      });
+      const site = await tx.clientSite.create({
+        data: {
+          accountId: account.id,
+          name: body.siteName,
+          primaryDomain: body.primaryDomain,
+          environment: body.environment,
+          status: body.siteStatus,
+        },
+        select: siteSelectInternal,
+      });
+      const user = await tx.clientUser.create({
+        // OWNER by design: the first login must be able to invite the client's colleagues.
+        data: { accountId: account.id, email: body.ownerEmail, name: body.ownerName, role: 'OWNER' },
+        select: userSelect,
+      });
+      // Record the conversion on the lead's own timeline, so the sales history stays complete.
+      await tx.inquiryActivity.create({
+        data: { inquiryId: inquiry.id, actorId: actor.id, type: 'CONVERTED', toValue: account.name },
+      });
+      return { account, site, user };
+    });
+
+    // --- past the point of no return: the client exists, so a mail failure must not undo it ---
+    let invitationLink: string | undefined;
+    if (!body.skipInvitation) {
+      const link = await this.clientAuth.createInvitationLink(created.user.id);
+      await this.notifications.clientInvitation({ email: created.user.email, name: created.user.name }, created.account.name, link, actor.name);
+      // Returned only when email is not configured, matching inviteUser.
+      invitationLink = this.email.configured ? undefined : link;
+    } else {
+      // No email wanted, so the admin needs the link itself to pass on.
+      invitationLink = await this.clientAuth.createInvitationLink(created.user.id);
+    }
+
+    await this.audit.log({
+      actor,
+      action: 'client.account.converted_from_inquiry',
+      targetType: 'ClientAccount',
+      targetId: created.account.id,
+      metadata: { inquiryId: inquiry.id, domain: created.site.primaryDomain, ownerEmail: created.user.email, invited: !body.skipInvitation },
+      meta,
+    });
+
+    return {
+      account: created.account,
+      site: this.toSiteDto(created.site),
+      owner: toUserDto(created.user),
+      invitationLink,
+    };
+  }
   // ---------------------------------------------------------------- portal users
 
   async inviteUser(accountId: string, body: ClientUserInviteValues, actor: Principal, meta: RequestMeta) {
@@ -268,7 +373,7 @@ export class ClientAdminService {
 
   /**
    * Writes the encrypted panel secrets. Separately permissioned from editing the site itself, and
-   * the plaintext is never echoed back — the response only confirms what is now set.
+   * the plaintext is never echoed back â€” the response only confirms what is now set.
    */
   async setSiteSecrets(id: string, body: ClientSiteSecretsValues, actor: Principal, meta: RequestMeta) {
     const site = await this.prisma.clientSite.findUnique({ where: { id }, select: { id: true, primaryDomain: true } });
@@ -300,7 +405,7 @@ export class ClientAdminService {
     }
 
     const updated = await this.prisma.clientSite.update({ where: { id }, data, select: siteSelectInternal });
-    // `changed` names the fields only — the audit log never carries a credential.
+    // `changed` names the fields only â€” the audit log never carries a credential.
     await this.audit.log({ actor, action: 'client.site.secrets_updated', targetType: 'ClientSite', targetId: id, metadata: { domain: site.primaryDomain, changed }, meta });
     return this.toSiteDto(updated);
   }

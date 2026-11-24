@@ -112,6 +112,8 @@ export class InquiriesService {
         attachment: { select: ATTACHMENT_SELECT },
         notes: { orderBy: { createdAt: 'desc' }, include: { author: { select: { id: true, name: true } } } },
         activities: { orderBy: { createdAt: 'desc' }, take: 100, include: { actor: { select: { id: true, name: true } } } },
+        // Lets the admin UI link straight to the client this lead became, or offer to convert it.
+        clientAccount: { select: { id: true, name: true, slug: true, _count: { select: { sites: true } } } },
       },
     });
     if (!inquiry) throw new NotFoundException('Inquiry not found');

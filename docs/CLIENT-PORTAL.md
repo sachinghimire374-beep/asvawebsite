@@ -34,11 +34,38 @@ cannot read another client's website by guessing an id.
 
 ## 2. Onboarding a client (invite-only, by design)
 
-There is **no public self-registration**, and this is deliberate. The portal's premise is "you see
+There are two routes: converting a won inquiry (fast, below) or creating the account by hand.
+Either way there is **no public self-registration**, and this is deliberate. The portal's premise is "you see
 the website assigned to you", so an open signup would create accounts attached to nothing and would
 leak which email addresses belong to ASVA clients. Clients are always created by an administrator.
 
-### The normal path — Admin → Client accounts
+### The fast path — convert a won inquiry (recommended)
+
+When the client came in through the website's project-enquiry form, the whole of §2 is one step.
+Open the inquiry in **Admin → Inquiries**, mark it **Won**, and press **Convert to client**. Every
+field is prefilled from the lead; the domain usually needs typing, since it is rarely known at
+enquiry time.
+
+`POST /api/v1/admin/clients/from-inquiry/:inquiryId` then creates, in a **single transaction**:
+
+- the `ClientAccount`, with contact details copied from the lead and `inquiryId` pointing back to it
+- its first `ClientSite` (defaulting to status `BUILDING`, so the client can be let in pre-launch)
+- one `ClientUser` with role `OWNER`, so the client can invite their own colleagues
+
+and then emails the invitation. Because it is one transaction, a failure part-way cannot leave an
+account with no website or a website nobody can reach. The invitation is sent only *after* the
+transaction commits, so a mail failure never promises a login for a client that was rolled back.
+
+Two rules guard the funnel: the lead must be **`WON`**, and it can be converted **only once** —
+`ClientAccount.inquiryId` is unique, and the conversion is recorded on the inquiry's own timeline as
+a `CONVERTED` activity. Afterwards the inquiry page links straight to the client account.
+
+Requires both `clients.manage` and `client-sites.manage`, because it provisions a site too. Tick
+**“Don’t send the invitation email”** to get the single-use link on screen to pass on yourself.
+
+Only cPanel access remains after this — §3.
+
+### The manual path — Admin → Client accounts
 
 1. **Create the account.** Admin → *Client accounts* → *New*. Organisation name, contact details.
 2. **Add the website.** On the account, add a site: name, primary domain, environment, status.

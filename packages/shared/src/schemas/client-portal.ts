@@ -11,9 +11,9 @@ import { emailSchema, idSchema, optionalPhone, optionalText, requiredText, slugS
 
 /*
  * Two types per schema, following the convention elsewhere in this package:
- *   `…Input`  — what a form holds before validation (`z.input`), used by react-hook-form.
- *   `…Values` — what the API receives after validation, with defaults applied (`z.output`).
- * Services take `…Values`, so a defaulted field is never typed as possibly undefined there.
+ *   `Ã¢â‚¬Â¦Input`  Ã¢â‚¬â€ what a form holds before validation (`z.input`), used by react-hook-form.
+ *   `Ã¢â‚¬Â¦Values` Ã¢â‚¬â€ what the API receives after validation, with defaults applied (`z.output`).
+ * Services take `Ã¢â‚¬Â¦Values`, so a defaulted field is never typed as possibly undefined there.
  */
 
 /* ------------------------------------------------------------------ client-facing */
@@ -152,6 +152,31 @@ export const clientSiteAccessSchema = z.object({
 });
 export type ClientSiteAccessInput = z.input<typeof clientSiteAccessSchema>;
 export type ClientSiteAccessValues = z.output<typeof clientSiteAccessSchema>;
+
+/**
+ * Turning a won project inquiry into a live portal client, in one step: the organisation, its
+ * first website, and the owner who will be invited to sign in.
+ *
+ * The admin UI prefills every field from the inquiry, but each one stays editable â€” the domain in
+ * particular is rarely known at enquiry time, and the company name on a lead is often informal.
+ */
+export const inquiryConversionSchema = z.object({
+  /** The organisation. */
+  accountName: requiredText(150, 'Client name'),
+  slug: slugSchema,
+  /** The website ASVA built. `BUILDING` lets the client in before launch. */
+  siteName: requiredText(150, 'Site name'),
+  primaryDomain: domainSchema,
+  environment: z.enum(CLIENT_SITE_ENVIRONMENTS).default('PRODUCTION'),
+  siteStatus: z.enum(CLIENT_SITE_STATUSES).default('BUILDING'),
+  /** The first portal login. Always an OWNER: someone has to be able to invite their colleagues. */
+  ownerEmail: emailSchema,
+  ownerName: requiredText(100, 'Owner name'),
+  /** Skip the invitation email, e.g. when ASVA will hand the link over in person. */
+  skipInvitation: z.boolean().default(false),
+});
+export type InquiryConversionInput = z.input<typeof inquiryConversionSchema>;
+export type InquiryConversionValues = z.output<typeof inquiryConversionSchema>;
 
 /* ------------------------------------------------------------------ read models */
 

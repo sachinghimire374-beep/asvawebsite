@@ -9,6 +9,8 @@ Corporate website and content management system for **Asva Innovation Lab Pvt. L
 | Database | PostgreSQL + Prisma 7 (migrations in `apps/api/prisma/migrations`) |
 | Shared (`packages/shared`) | Zod schemas, permissions, roles, workflow rules, default content — used by both apps |
 
+**New here? Start with [docs/PROJECT-GUIDE.md](docs/PROJECT-GUIDE.md)** — folder map and end-to-end workflows.
+
 Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · Security: [docs/SECURITY.md](docs/SECURITY.md) · Client portal & cPanel: [docs/CLIENT-PORTAL.md](docs/CLIENT-PORTAL.md)
 
 ---

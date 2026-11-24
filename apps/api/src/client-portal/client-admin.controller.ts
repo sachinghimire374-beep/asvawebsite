@@ -7,6 +7,7 @@ import {
   clientSiteSecretsSchema,
   clientUserInviteSchema,
   clientUserUpdateSchema,
+  inquiryConversionSchema,
   listQuerySchema,
   PERMISSIONS,
 } from '@asva/shared';
@@ -22,6 +23,7 @@ class SiteDto extends createZodDto(clientSiteSchema) {}
 class SecretsDto extends createZodDto(clientSiteSecretsSchema) {}
 class SiteAccessDto extends createZodDto(clientSiteAccessSchema) {}
 class ListQueryDto extends createZodDto(listQuerySchema) {}
+class ConversionDto extends createZodDto(inquiryConversionSchema) {}
 
 /**
  * Admin-side management of client portal accounts, their users and their websites.
@@ -33,6 +35,25 @@ class ListQueryDto extends createZodDto(listQuerySchema) {}
 @Controller('admin/clients')
 export class ClientAdminController {
   constructor(private readonly clients: ClientAdminService) {}
+
+  // ---------------------------------------------------------------- conversion
+
+  /**
+   * Creates an account, its first website and an OWNER login from a won project inquiry.
+   * Needs the website permission too, because it provisions a site in the same call.
+   */
+  @Post('from-inquiry/:inquiryId')
+  @RequirePermissions(PERMISSIONS.CLIENTS_MANAGE, PERMISSIONS.CLIENT_SITES_MANAGE)
+  @ApiZodBody(ConversionDto)
+  @ApiOperation({ summary: 'Convert a won project inquiry into a portal client with a website and an invited owner' })
+  convertInquiry(
+    @Param('inquiryId', ParseUUIDPipe) inquiryId: string,
+    @Body() body: ConversionDto,
+    @CurrentUser() user: Principal,
+    @Req() req: AppRequest,
+  ) {
+    return this.clients.convertInquiry(inquiryId, body, user, requestMeta(req));
+  }
 
   // ---------------------------------------------------------------- accounts
 
@@ -167,7 +188,7 @@ export class ClientAdminController {
   @Get('sites/:siteId/access-log')
   @RequirePermissions(PERMISSIONS.CLIENT_SITES_MANAGE)
   @ApiZodQuery(ListQueryDto)
-  @ApiOperation({ summary: 'Who opened this website’s panel, when, and why' })
+  @ApiOperation({ summary: 'Who opened this websiteâ€™s panel, when, and why' })
   accessLog(@Param('siteId', ParseUUIDPipe) siteId: string, @Query() query: ListQueryDto) {
     return this.clients.siteAccessLog(siteId, query);
   }
