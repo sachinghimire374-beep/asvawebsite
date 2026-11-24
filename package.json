@@ -31,6 +31,7 @@
     "db:sync-permissions": "npm run db:sync-permissions -w @asva/api",
     "db:reset": "npm run db:reset -w @asva/api",
     "admin:create": "npm run admin:create -w @asva/api",
+    "client:create": "npm run client:create -w @asva/api",
     "audit:deps": "npm audit --omit=dev --audit-level=high"
   },
   "devDependencies": {
