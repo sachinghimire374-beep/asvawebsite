@@ -2,7 +2,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CalendarClock, Download, FileText, MailCheck, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Download, FileText, MailCheck, RefreshCw, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useState } from 'react';
@@ -40,9 +40,53 @@ function ReviewCard({ app, canEdit, onSaved }: { app: any; canEdit: boolean; onS
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Update failed'),
   });
+  // One-click decisions, offered only when the workflow actually allows them from here. Both
+  // email the candidate: a decision the applicant is never told about is not a decision.
+  const decide = (status: 'SELECTED' | 'REJECTED') =>
+    update
+      .mutateAsync({ status, notifyApplicant: true, ...(notes !== (app.internalNotes ?? '') ? { internalNotes: notes } : {}) })
+      // The mutation's onError already reports the failure; swallow it so the dialog closes cleanly.
+      .catch(() => undefined);
+  const canAccept = app.allowedTransitions.includes('SELECTED');
+  const canReject = app.allowedTransitions.includes('REJECTED');
+
   return (
     <Card className="space-y-4 p-5">
       <h2 className="font-semibold">Review</h2>
+      {canEdit && (canAccept || canReject) && (
+        <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
+          <p className="text-xs font-medium text-muted-foreground">Decision — the applicant is emailed automatically.</p>
+          <div className="flex gap-2">
+            {canAccept && (
+              <ConfirmDialog
+                destructive={false}
+                title="Accept this applicant?"
+                description={`${app.fullName} will be marked Selected and emailed that you are moving forward with their application.`}
+                confirmLabel="Accept and email"
+                onConfirm={() => decide('SELECTED')}
+                trigger={
+                  <Button className="flex-1" variant="outline">
+                    <ThumbsUp /> Accept
+                  </Button>
+                }
+              />
+            )}
+            {canReject && (
+              <ConfirmDialog
+                title="Reject this applicant?"
+                description={`${app.fullName} will be marked Rejected and sent a courteous rejection email. This cannot be unsent.`}
+                confirmLabel="Reject and email"
+                onConfirm={() => decide('REJECTED')}
+                trigger={
+                  <Button className="flex-1" variant="outline">
+                    <ThumbsDown /> Reject
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        </div>
+      )}
       <div className="space-y-1.5">
         <Label htmlFor="app-status">Status</Label>
         <NativeSelect id="app-status" value={status} disabled={!canEdit} onChange={(e) => setStatus(e.target.value)}>
@@ -232,7 +276,9 @@ function NotificationsCard({ app, canRetry, onChanged }: { app: any; canRetry: b
                 <p className="text-xs text-muted-foreground">
                   {m.category} · {m.status === 'SENT' && m.sentAt ? `sent ${formatDateTime(m.sentAt)}` : `queued ${formatDateTime(m.createdAt)}`}
                   {m.attempts > 0 ? ` · ${m.attempts} attempt${m.attempts === 1 ? '' : 's'}` : ''}
+                  {m.provider ? ` · via ${m.provider}` : ''}
                 </p>
+                {m.providerMessageId && <p className="truncate text-xs text-muted-foreground/80">id {m.providerMessageId}</p>}
                 {m.lastError && <p className="mt-0.5 text-xs text-destructive">{m.lastError}</p>}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">

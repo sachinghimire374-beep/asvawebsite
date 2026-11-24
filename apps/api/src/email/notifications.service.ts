@@ -188,32 +188,38 @@ export class NotificationsService {
           siteUrl: site,
           preheader: `${updated ? 'Updated schedule: ' : ''}${when}`,
           notice: updated ? 'Updated interview schedule — this replaces the details sent to you earlier.' : undefined,
+          eyebrow: updated ? 'Updated interview schedule' : 'Interview invitation',
           heading: updated ? `Your interview has been rescheduled, ${i.fullName}` : `You are invited to an interview, ${i.fullName}`,
+          subheading: `Position: ${i.jobTitle ?? 'General application'}`,
           paragraphs: [
             updated
               ? `Following your application for ${role}, the schedule for your interview with us has been updated. Please use the details below; they replace any earlier arrangement.`
-              : `Thank you for your interest in ${role}. We are pleased to invite you to an interview with our recruitment team.`,
+              : `Thank you for your interest in ${role}. We were impressed by your application and would be delighted to meet you — our recruitment team has reserved the slot below for your interview.`,
             ...(i.rescheduleReason ? [`Reason for the change: ${i.rescheduleReason}`] : []),
-            'Please find the interview details below.',
           ],
+          highlights: [
+            { label: 'Date & time', value: when, glyph: '📅' },
+            { label: 'Time zone', value: i.timezone, glyph: '🕑' },
+            { label: 'Interview mode', value: LABELS.interviewMode[i.mode], glyph: i.mode === 'ONLINE' ? '💻' : '📍' },
+          ],
+          detailsTitle: 'Interview details',
           rows: [
             ['Applicant', i.fullName],
             ['Position applied for', i.jobTitle ?? 'General application'],
-            ['Date & time', when],
-            ['Time zone', i.timezone],
-            ['Interview mode', LABELS.interviewMode[i.mode]],
             where,
             ['Additional instructions', i.instructions],
           ],
-          ...(i.mode === 'ONLINE' && i.meetingLink ? { button: { label: 'Join the interview', href: i.meetingLink } } : {}),
-          signOff: [
-            'Please reply to this email if you are unable to attend at the scheduled time so we can make other arrangements.',
-            '',
-            'We look forward to speaking with you.',
-            '',
-            'Kind regards,',
-            `Recruitment Team — ${BRAND}`,
-          ],
+          ...(i.mode === 'ONLINE' && i.meetingLink
+            ? {
+                button: { label: 'Join the interview', href: i.meetingLink },
+                buttonNote: `If the button does not work, copy this link into your browser: ${i.meetingLink}`,
+              }
+            : {}),
+          callout: {
+            title: 'Unable to attend at this time?',
+            body: 'Simply reply to this email and let us know — our recruitment team will be happy to arrange an alternative time that suits you better.',
+          },
+          signOff: ['We look forward to speaking with you.', '', 'Kind regards,', `Recruitment Team — ${BRAND}`],
           footerNote: 'You are receiving this because you applied for a position with us.',
         }),
         updated ? 'interview.rescheduled' : 'interview.invitation',
@@ -282,6 +288,83 @@ export class NotificationsService {
       }),
       'auth.invitation',
     );
+  }
+
+  // ---------------------------------------------------------------- client portal
+
+  async clientInvitation(user: { email: string; name: string }, accountName: string, link: string, invitedBy: string) {
+    const { company, site } = await this.context();
+    await this.email.enqueue(
+      user.email,
+      renderEmail(`Your ${BRAND} client portal access`, {
+        companyName: company,
+        siteUrl: site,
+        eyebrow: 'Client portal',
+        preheader: 'Set your password to access your website.',
+        heading: `Welcome, ${user.name}`,
+        subheading: `You now have portal access for ${accountName}.`,
+        paragraphs: [
+          `${invitedBy} at ${company} has set up your client portal account. From the portal you can see the websites we manage for you and open their hosting control panel without needing to keep a separate password.`,
+          'Use the button below to choose your password. The link expires in 72 hours and can be used once.',
+        ],
+        button: { label: 'Set your password', href: link },
+        callout: {
+          title: 'Keep your account secure',
+          body: 'Choose a password you do not use anywhere else, and never share it. ASVA staff will never ask you for it.',
+        },
+        signOff: [`Client Services, ${BRAND}`],
+      }),
+      'client.invitation',
+    );
+  }
+
+  async clientPasswordReset(user: { email: string; name: string }, link: string) {
+    const { company, site } = await this.context();
+    await this.email.enqueue(
+      user.email,
+      renderEmail(`Reset your ${BRAND} client portal password`, {
+        companyName: company,
+        siteUrl: site,
+        eyebrow: 'Client portal',
+        preheader: 'This link expires in 30 minutes.',
+        heading: 'Password reset requested',
+        paragraphs: [
+          `Hello ${user.name}, someone requested a password reset for your client portal account.`,
+          'The link below expires in 30 minutes and can be used once. If you did not request this, you can safely ignore this email — your password has not changed.',
+        ],
+        button: { label: 'Choose a new password', href: link },
+        footerNote: 'Security notice: we will never ask for your password by email.',
+      }),
+      'client.password-reset',
+    );
+  }
+
+  /** Internal notification: a client raised a request from inside the portal. */
+  clientSupportRequest(r: { accountName: string; clientName: string; clientEmail: string; siteName: string | null; subject: string; message: string }) {
+    return this.safely('client-support', async () => {
+      const { company, site, notifications } = await this.context();
+      await this.email.enqueue(
+        notifications.contactRecipients,
+        renderEmail(`Client portal request — ${r.accountName}: ${r.subject}`, {
+          companyName: company,
+          siteUrl: site,
+          eyebrow: 'Client portal',
+          preheader: r.subject,
+          heading: 'New client request',
+          paragraphs: [`${r.clientName} (${r.accountName}) sent a request from the client portal.`],
+          rows: [
+            ['Client', r.accountName],
+            ['From', `${r.clientName} <${r.clientEmail}>`],
+            ['Website', r.siteName],
+            ['Subject', r.subject],
+            ['Message', r.message],
+          ],
+          button: { label: 'Open client accounts', href: `${site}/admin/clients` },
+          footerNote: 'Internal notification. Reply to the client directly by email.',
+        }),
+        'client.support-request',
+      );
+    });
   }
 
   async newsletterConfirm(email: string, link: string) {

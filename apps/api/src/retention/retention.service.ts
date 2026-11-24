@@ -68,6 +68,9 @@ export class RetentionService {
       const cutoff = days(1);
       await tx.session.deleteMany({ where: { OR: [{ expiresAt: { lt: new Date() } }, { revokedAt: { lt: cutoff } }] } });
       await tx.authToken.deleteMany({ where: { OR: [{ expiresAt: { lt: cutoff } }, { usedAt: { lt: cutoff } }] } });
+      // The client portal's sessions and tokens expire on the same terms as the admin ones.
+      await tx.clientSession.deleteMany({ where: { OR: [{ expiresAt: { lt: new Date() } }, { revokedAt: { lt: cutoff } }] } });
+      await tx.clientAuthToken.deleteMany({ where: { OR: [{ expiresAt: { lt: cutoff } }, { usedAt: { lt: cutoff } }] } });
     });
   }
 }

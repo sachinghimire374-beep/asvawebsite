@@ -3,10 +3,16 @@ import { Reflector } from '@nestjs/core';
 import { hasPermission, type PermissionKey } from '@asva/shared';
 import { allowedOrigins, ENV, type Env } from '../config/env.js';
 import { safeEqual } from '../common/crypto.js';
-import { IS_PUBLIC_KEY, PERMISSIONS_KEY, SKIP_CSRF_KEY } from '../common/decorators.js';
+import { CLIENT_ROUTE_KEY, IS_PUBLIC_KEY, PERMISSIONS_KEY, SKIP_CSRF_KEY } from '../common/decorators.js';
 import type { AppRequest } from '../common/types.js';
 import { AuthService } from './auth.service.js';
 import { ACCESS_COOKIE, CSRF_COOKIE, CSRF_HEADER, REFRESH_COOKIE } from './cookies.js';
+import {
+  CLIENT_ACCESS_COOKIE,
+  CLIENT_CSRF_COOKIE,
+  CLIENT_CSRF_HEADER,
+  CLIENT_REFRESH_COOKIE,
+} from '../client-portal/client-cookies.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -22,6 +28,9 @@ export class AuthGuard implements CanActivate {
     if (context.getType() !== 'http') return true;
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [context.getHandler(), context.getClass()]);
     if (isPublic) return true;
+    // Client portal routes are authenticated by ClientAuthGuard against a different identity
+    // table, cookie and JWT audience. An admin session must not satisfy them.
+    if (this.reflector.getAllAndOverride<boolean>(CLIENT_ROUTE_KEY, [context.getHandler(), context.getClass()])) return true;
     const req = context.switchToHttp().getRequest<AppRequest>();
     const token = req.cookies?.[ACCESS_COOKIE] as string | undefined;
     const principal = token ? await this.auth.resolvePrincipal(token) : null;
@@ -57,11 +66,19 @@ export class CsrfGuard implements CanActivate {
     }
 
     const skip = this.reflector.getAllAndOverride<boolean>(SKIP_CSRF_KEY, [context.getHandler(), context.getClass()]);
-    const hasSessionCookie = Boolean(req.cookies?.[ACCESS_COOKIE] || req.cookies?.[REFRESH_COOKIE]);
-    if (skip || !hasSessionCookie) return true;
+    if (skip) return true;
 
-    const cookie = req.cookies?.[CSRF_COOKIE] as string | undefined;
-    const header = req.headers[CSRF_HEADER];
+    // The admin CMS and the client portal carry separate cookie families and separate CSRF
+    // headers, so a browser signed into both still sends exactly one matching pair per request.
+    const isClientRoute = this.reflector.getAllAndOverride<boolean>(CLIENT_ROUTE_KEY, [context.getHandler(), context.getClass()]);
+    const pair = isClientRoute
+      ? { session: [CLIENT_ACCESS_COOKIE, CLIENT_REFRESH_COOKIE], csrf: CLIENT_CSRF_COOKIE, header: CLIENT_CSRF_HEADER }
+      : { session: [ACCESS_COOKIE, REFRESH_COOKIE], csrf: CSRF_COOKIE, header: CSRF_HEADER };
+
+    if (!pair.session.some((name) => req.cookies?.[name])) return true;
+
+    const cookie = req.cookies?.[pair.csrf] as string | undefined;
+    const header = req.headers[pair.header];
     if (!cookie || typeof header !== 'string' || !safeEqual(cookie, header)) {
       throw new ForbiddenException({ code: 'CSRF_FAILED', message: 'Your session security token is missing or expired. Refresh the page and try again.' });
     }

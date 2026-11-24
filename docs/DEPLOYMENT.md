@@ -6,7 +6,7 @@
                 ┌──────────────────────┐     HTTPS      ┌────────────────────┐
  Visitors ───►  │  Web (Next.js)       │ ─────────────► │  API (NestJS)      │ ──► Managed PostgreSQL (private network)
                 │  asvainnovationlab…  │  /api/v1/*     │  private or        │ ──► S3-compatible bucket (media)
-                └──────────────────────┘  rewrite       │  api.… subdomain   │ ──► SMTP provider
+                └──────────────────────┘  rewrite       │  api.… subdomain   │ ──► Resend (or SMTP) for email
                                                          └────────────────────┘
 ```
 
@@ -16,7 +16,7 @@
 | API | Render, Railway, Fly.io, AWS ECS/App Runner, DigitalOcean App Platform, or a VPS (`apps/api/Dockerfile`) |
 | Database | Managed PostgreSQL (Neon, Supabase, AWS RDS, DigitalOcean, Render). **Not exposed publicly** — allow only the API's network/IPs |
 | Media | Cloudflare R2, AWS S3, DigitalOcean Spaces, Backblaze B2 |
-| Email | Amazon SES, Postmark, Mailgun, Brevo, or your domain's SMTP |
+| Email | Resend (set `RESEND_API_KEY`; the default), or any SMTP relay — Amazon SES, Postmark, Mailgun, Brevo |
 
 For a step-by-step Vercel setup of the web app, see [DEPLOYMENT-VERCEL.md](./DEPLOYMENT-VERCEL.md).
 
@@ -28,14 +28,24 @@ Use separate **development**, **staging** and **production** environments, each 
 
 ## Production checklist
 
-1. **Provision** PostgreSQL, a bucket (private, with an optional CDN that exposes only the `public/` prefix) and SMTP credentials.
+1. **Provision** PostgreSQL, a bucket (private, with an optional CDN that exposes only the `public/` prefix) and an email sender. For Resend: add the sending domain at <https://resend.com/domains>, publish the DNS records it gives you, wait for it to read **Verified**, then create a **Sending access** API key at <https://resend.com/api-keys>.
 2. **Configure API environment** (see `.env.example`):
    - `NODE_ENV=production`, `DATABASE_URL` (with `sslmode=require`), `FRONTEND_URL=https://your-domain`
    - fresh `JWT_ACCESS_SECRET`, `TOKEN_HASH_SECRET`, `REVALIDATE_SECRET`
-   - `STORAGE_PROVIDER=s3` and `STORAGE_*`; `SMTP_*`, `EMAIL_FROM`, `EMAIL_FROM_NAME`
-     (candidate mail is sent as `EMAIL_FROM_NAME <EMAIL_FROM>`, e.g. `ASVA Innovation Lab
-     <noreply@asva.com.np>`; the sending domain needs SPF, DKIM and DMARC records or the
-     invitations will land in spam)
+   - `STORAGE_PROVIDER=s3` and `STORAGE_*`
+   - `RESEND_API_KEY`, `MAIL_FROM`, `EMAIL_FROM_NAME` (candidate mail is sent as
+     `EMAIL_FROM_NAME <MAIL_FROM>`, e.g. `ASVA Innovation Lab <noreply@asva.com.np>`).
+     `MAIL_FROM` must be on a domain verified in Resend, which is also what gets it the SPF
+     and DKIM records it needs; add a DMARC record too or the invitations will land in spam.
+     The API key is read only by the API process — it must never appear in a `NEXT_PUBLIC_*`
+     variable or in the web app's environment. To use an SMTP relay instead, leave
+     `RESEND_API_KEY` empty and set `SMTP_*`
+   - **Client portal:** `CLIENT_PORTAL_ENABLED` (default `true`) and, while it is enabled,
+     `CLIENT_SECRET_ENCRYPTION_KEY` — generate with `openssl rand -base64 32`. It encrypts the
+     hosting panel credentials stored for client websites, must differ from the token secrets,
+     and must be **backed up separately from the database**: restoring a dump without it leaves
+     every stored credential unreadable, and rotating it requires re-entering each one. Set
+     `CLIENT_PORTAL_ENABLED=false` to ship with the portal switched off.
    - `WEB_REVALIDATE_URL=https://your-domain/api/revalidate`
    - `TRUST_PROXY` = number of proxies/load balancers in front of the API
    - `SWAGGER_ENABLED=false` unless you protect `/api/docs` at the proxy

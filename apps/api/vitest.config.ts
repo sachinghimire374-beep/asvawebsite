@@ -23,10 +23,19 @@ const testEnv = {
   DATABASE_URL: testDatabaseUrl,
   STORAGE_PROVIDER: 'local',
   STORAGE_LOCAL_DIR: 'storage-test',
-  SMTP_HOST: '',
+  // Every mail-related variable is blanked, not just the ones the suite asserts on: the real
+  // .env is loaded above, so a developer's live RESEND_API_KEY would otherwise build a real
+  // mailer and the suite could send actual email and spend quota.
+  RESEND_API_KEY: '',
+  MAIL_FROM: '',
   EMAIL_FROM: '',
+  EMAIL_REPLY_TO: '',
+  SMTP_HOST: '',
   WEB_REVALIDATE_URL: '',
   TURNSTILE_SECRET_KEY: '',
+  // The client portal's credential store needs a key; a fixed test-only value keeps the
+  // encrypt/decrypt paths covered without touching a real one.
+  CLIENT_SECRET_ENCRYPTION_KEY: 'dGVzdC1vbmx5LWtleS1tYXRlcmlhbC1mb3ItYWVzLTI1Ng==',
 };
 
 export default defineConfig({

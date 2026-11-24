@@ -87,9 +87,80 @@ Content tables use `ContentStatus` (`DRAFT`, `SCHEDULED`, `PUBLISHED`, `ARCHIVED
 
 Permission keys (e.g. `services.manage`, `inquiries.export`) are stored in the `Permission`
 table and mapped to roles through `RolePermission`. Users can hold several roles. The
-seeded roles are Administrator, Editor, Sales Manager and HR Manager (see
+seeded roles are Administrator, Editor, Sales Manager, HR Manager and Client Success (see
 `packages/shared/src/permissions.ts`). Adding a permission means adding a key and running
 `npm run db:sync-permissions`; the guard needs no changes.
+
+## Client portal
+
+Clients sign in at `/client` to see the websites ASVA manages for them and to open the hosting
+control panel of each one. It is a **separate identity domain** from the CMS, not a role inside
+it:
+
+| | Admin CMS | Client portal |
+| --- | --- | --- |
+| Table | `AdminUser` / `Session` / `AuthToken` | `ClientUser` / `ClientSession` / `ClientAuthToken` |
+| Cookies | `asva_at` / `asva_rt` / `asva_csrf` | `asva_client_at` / `asva_client_rt` / `asva_client_csrf` |
+| CSRF header | `x-csrf-token` | `x-client-csrf-token` |
+| JWT audience | `asva-admin` | `asva-client` |
+| Guard | `AuthGuard` | `ClientAuthGuard` (only on `@ClientRoute()` handlers) |
+| Vocabulary | permission keys | capability keys |
+
+`AuthGuard` steps aside for handlers marked `@ClientRoute()` and `ClientAuthGuard` acts on
+nothing else, so every request is authenticated by exactly one system. The portal signing key is
+derived from `JWT_ACCESS_SECRET` (`hmac(secret, 'client-portal:jwt')`), so an admin token can
+never verify as a client token and no extra secret has to be deployed. Everything else — rotation
+with family tracking, progressive lockout, single-use invitation and reset tokens, re-validating
+the row on every request — works exactly as it does for admins, and additionally re-checks the
+`ClientAccount` status, so suspending an organisation signs out all of its users at once.
+
+### Data model
+
+`ClientAccount` (the organisation) owns `ClientUser`s and `ClientSite`s. A site records its
+domain, environment, status and how its panel is reached. `ClientSiteAccess` grants one user one
+site; `PanelAccessLog` records every panel opening and credential reveal.
+
+### Capabilities
+
+Client roles are `OWNER`, `MANAGER` and `VIEWER`, defined in
+`packages/shared/src/client-portal.ts` with capabilities (`site.view`, `panel.launch`,
+`credentials.reveal`, `team.manage`, `support.request`). Owners see every site on their account;
+other roles only see sites explicitly granted to them. A per-site grant can **narrow** a role but
+never widen it — `effectiveCapabilities()` intersects the two, and the admin API rejects a grant
+naming a capability the role does not have.
+
+On the staff side three new permission keys gate this: `clients.manage` (accounts and users),
+`client-sites.manage` (websites) and `client-secrets.manage` (stored panel credentials). The
+seeded **Client Success** role holds the first two but not the third, so the people who onboard
+clients are not automatically the people who hold their hosting secrets.
+
+### Reaching the control panel
+
+Two paths, chosen per site:
+
+1. **One-time session (cPanel/WHM).** With a WHM host, username and API token stored, the API
+   calls WHM `create_user_session` and returns the single-use, short-lived URL it gives back. The
+   client's browser receives only that URL; the panel password is never involved, and the portal
+   opens it in a tab opened synchronously on the click so it is not treated as a pop-up.
+2. **Redirect.** Otherwise the stored `panelUrl` is returned and the client signs in normally.
+   Owners may reveal the stored credentials first (see below). This covers Plesk, DirectAdmin, a
+   WordPress admin and anything else without an SSO API.
+
+### Credential handling
+
+Panel secrets are stored as AES-256-GCM ciphertext (`SecretBox`) under
+`CLIENT_SECRET_ENCRYPTION_KEY`, which must be kept and backed up separately from the database.
+The payload is `v1.<iv>.<tag>.<ciphertext>` and is bound by additional authenticated data to the
+site id and the field name, so a value moved between rows or columns will not decrypt. Secrets
+are **write-only through the API**: no read endpoint selects the ciphertext columns, and admin
+responses carry only `hasStoredPassword` / `hasWhmApiToken` / `panelSsoReady` booleans.
+
+Revealing a stored credential to a client is guarded four ways: the `credentials.reveal`
+capability (owners only), a re-entry of the client's own portal password, a tight rate limit
+(5 per 15 minutes), and a `PanelAccessLog` entry naming who looked, when, from which IP and why.
+
+Setting `CLIENT_PORTAL_ENABLED=false` makes every `/client/*` route answer 404, so the feature
+can be shipped dark.
 
 ## Media storage
 
@@ -102,9 +173,24 @@ visibility and can only be downloaded through permission-checked endpoints.
 ## Email
 
 An outbox pattern: emails are written to `EmailMessage` and a scheduler sends them with
-exponential back-off (max 5 attempts). If SMTP is not configured, messages are marked
-`SKIPPED` and a warning is logged. The system never reports an email as sent when it was
-not. Submissions are stored independently of email delivery.
+exponential back-off (max 5 attempts). Submissions are stored independently of email
+delivery, and the system never reports an email as sent when it was not.
+
+Delivery goes through one of two transports, chosen in `createMailer` (`email/mailer.ts`):
+**Resend**'s HTTP API when `RESEND_API_KEY` is set, otherwise **SMTP** via Nodemailer (used
+for local Mailpit and self-hosted relays). Both need a sender address — `MAIL_FROM`, or the
+legacy `EMAIL_FROM`. With neither a transport nor a sender, messages are marked `SKIPPED`
+and a warning is logged.
+
+Failures are classified rather than blindly retried. A `MailDeliveryError` marked
+`permanent` — a malformed recipient, an unverified sending domain, a revoked key, any 4xx
+other than 408/429 — fails the message immediately so the reason reaches the admin panel
+instead of sitting `PENDING` through five back-offs. Transient faults (5xx, network errors)
+retry, and a Resend rate limit retries after the provider's back-off. Resend reports API
+errors in the response body instead of throwing, so the body is checked and a message is
+only recorded `SENT` once a provider message id comes back; that id is stored in
+`providerMessageId` alongside the `provider` that handled it. Sends are paced to stay inside
+Resend's 2 requests/second default.
 
 `EmailMessage.dedupeKey` is unique and makes delivery idempotent: a retried request or a
 duplicated submission re-uses the same key, so the second enqueue is dropped instead of

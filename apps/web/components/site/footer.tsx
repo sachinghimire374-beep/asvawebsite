@@ -102,6 +102,12 @@ export function SiteFooter({ settings, navigation, services }: { settings: Publi
             {general.city ? ` · ${general.city}, ${general.country}` : ''}
           </p>
           <ul className="flex flex-wrap items-center gap-x-5 gap-y-1" aria-label="Legal">
+            {/* Existing clients need somewhere to find their portal; it is noindex, so this link is how. */}
+            <li>
+              <Link href="/client/login" className="transition-colors hover:text-ink">
+                Client portal
+              </Link>
+            </li>
             {navigation.FOOTER_LEGAL.map((item) => (
               <li key={item.id}>
                 <Link href={item.href} className="transition-colors hover:text-ink">

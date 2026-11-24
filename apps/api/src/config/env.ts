@@ -33,6 +33,32 @@ export const envSchema = z
     COOKIE_SECURE: bool(isProd),
     COOKIE_DOMAIN: optional,
 
+    /**
+     * Client portal. When disabled every `/client/*` route answers 404, so the feature can be
+     * shipped dark. The portal has its own cookies, sessions and JWT audience; its signing key
+     * is derived from JWT_ACCESS_SECRET so no extra secret is needed for sessions.
+     */
+    CLIENT_PORTAL_ENABLED: bool(true),
+    /**
+     * AES-256-GCM key for the hosting panel credentials stored against a client site
+     * (`openssl rand -base64 32`). Without it the portal still works, but no panel credential
+     * can be saved or read. Keep it out of the database backups' blast radius.
+     */
+    CLIENT_SECRET_ENCRYPTION_KEY: optional,
+    /** How long a portal-issued cPanel/WHM single-sign-on URL stays valid, in seconds. */
+    PANEL_SESSION_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+
+    /**
+     * Resend API key (`re_…`). When set, mail is delivered through the Resend HTTP API and the
+     * SMTP_* settings are ignored. Server-side only — it is never sent to the browser.
+     */
+    RESEND_API_KEY: optional,
+    /**
+     * Sender address, e.g. `noreply@asva.com.np`. Preferred over the older EMAIL_FROM, which is
+     * still honoured so existing deployments keep working.
+     */
+    MAIL_FROM: optional,
+
     SMTP_HOST: optional,
     SMTP_PORT: z.coerce.number().int().default(587),
     SMTP_SECURE: bool(false),
@@ -77,7 +103,30 @@ export const envSchema = z
         if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required when STORAGE_PROVIDER=s3` });
       }
     }
+    if (env.RESEND_API_KEY && !/^re_[A-Za-z0-9_-]{8,}$/.test(env.RESEND_API_KEY)) {
+      ctx.addIssue({ code: 'custom', path: ['RESEND_API_KEY'], message: 'A Resend API key looks like `re_…`. Check the value was copied in full.' });
+    }
+    if (env.RESEND_API_KEY && !(env.MAIL_FROM ?? env.EMAIL_FROM)) {
+      ctx.addIssue({ code: 'custom', path: ['MAIL_FROM'], message: 'MAIL_FROM is required when RESEND_API_KEY is set (e.g. noreply@asva.com.np, on a domain verified in Resend).' });
+    }
+    if (env.CLIENT_SECRET_ENCRYPTION_KEY && env.CLIENT_SECRET_ENCRYPTION_KEY.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CLIENT_SECRET_ENCRYPTION_KEY'],
+        message: 'Use at least 32 characters; generate one with `openssl rand -base64 32`',
+      });
+    }
     if (env.NODE_ENV === 'production') {
+      if (env.CLIENT_PORTAL_ENABLED && !env.CLIENT_SECRET_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLIENT_SECRET_ENCRYPTION_KEY'],
+          message: 'Required when CLIENT_PORTAL_ENABLED is true: panel credentials must not be stored unencrypted',
+        });
+      }
+      if (env.CLIENT_SECRET_ENCRYPTION_KEY && (env.CLIENT_SECRET_ENCRYPTION_KEY === env.JWT_ACCESS_SECRET || env.CLIENT_SECRET_ENCRYPTION_KEY === env.TOKEN_HASH_SECRET)) {
+        ctx.addIssue({ code: 'custom', path: ['CLIENT_SECRET_ENCRYPTION_KEY'], message: 'Use a dedicated key, not one of the token secrets' });
+      }
       if (!env.COOKIE_SECURE) ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'COOKIE_SECURE must be true in production' });
       if (env.JWT_ACCESS_SECRET === env.TOKEN_HASH_SECRET) {
         ctx.addIssue({ code: 'custom', path: ['TOKEN_HASH_SECRET'], message: 'Use different secrets for JWT_ACCESS_SECRET and TOKEN_HASH_SECRET' });
@@ -101,17 +150,37 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   return result.data;
 }
 
-export function isEmailConfigured(env: Env): boolean {
-  return Boolean(env.SMTP_HOST && env.EMAIL_FROM);
+/** Which transport delivers mail. `none` means nothing is sent and messages are SKIPPED. */
+export type EmailProvider = 'resend' | 'smtp' | 'none';
+
+/** The bare sender address. MAIL_FROM is preferred; EMAIL_FROM is the legacy name for it. */
+export function senderAddress(env: Env): string | undefined {
+  return env.MAIL_FROM?.trim() || env.EMAIL_FROM?.trim() || undefined;
 }
 
 /**
- * The From header. EMAIL_FROM may already carry a display name (`Name <addr>`); when it is a
- * bare address and EMAIL_FROM_NAME is set, the two are combined. Quotes in the name are
- * stripped so it can never break out of the header.
+ * Resend wins when its key is present, because it needs no SMTP credentials and reports
+ * per-message failures precisely. SMTP remains available for local Mailpit and for deployments
+ * that prefer their own relay. Either way a sender address is mandatory.
+ */
+export function emailProvider(env: Env): EmailProvider {
+  if (!senderAddress(env)) return 'none';
+  if (env.RESEND_API_KEY) return 'resend';
+  if (env.SMTP_HOST) return 'smtp';
+  return 'none';
+}
+
+export function isEmailConfigured(env: Env): boolean {
+  return emailProvider(env) !== 'none';
+}
+
+/**
+ * The From header. The sender may already carry a display name (`Name <addr>`); when it is a
+ * bare address and EMAIL_FROM_NAME is set, the two are combined. Quotes and CRLF in the name
+ * are stripped so it can never break out of the header.
  */
 export function emailFrom(env: Env): string | undefined {
-  const address = env.EMAIL_FROM?.trim();
+  const address = senderAddress(env);
   if (!address) return undefined;
   const name = env.EMAIL_FROM_NAME?.replace(/["\r\n<>]/g, '').trim();
   if (!name || address.includes('<')) return address;

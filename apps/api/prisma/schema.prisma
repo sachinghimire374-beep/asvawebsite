@@ -3,9 +3,9 @@
 // explicit onDelete behaviour on every relation, indexes on filter/sort columns.
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "esm"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
   importFileExtension = "js"
 }
 
@@ -125,6 +125,9 @@ enum TokenPurpose {
 
 enum EmailStatus {
   PENDING
+  /// Claimed by an outbox worker and handed to the provider; the row carries a lease in
+  /// `nextAttemptAt` so a crashed worker's messages are picked up again rather than stranded.
+  SENDING
   SENT
   FAILED
   SKIPPED
@@ -153,17 +156,17 @@ model AdminUser {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  roles               UserRole[]
-  sessions            Session[]
-  tokens              AuthToken[]
-  assignedInquiries   ProjectInquiry[]     @relation("InquiryAssignee")
-  inquiryNotes        InquiryNote[]
-  inquiryActivities   InquiryActivity[]
-  auditLogs           AuditLog[]
-  pageRevisions       PageRevision[]
-  uploadedMedia       MediaAsset[]
+  roles                UserRole[]
+  sessions             Session[]
+  tokens               AuthToken[]
+  assignedInquiries    ProjectInquiry[]  @relation("InquiryAssignee")
+  inquiryNotes         InquiryNote[]
+  inquiryActivities    InquiryActivity[]
+  auditLogs            AuditLog[]
+  pageRevisions        PageRevision[]
+  uploadedMedia        MediaAsset[]
   approvedTestimonials Testimonial[]
-  scheduledInterviews Interview[]
+  scheduledInterviews  Interview[]
 
   @@map("admin_users")
 }
@@ -221,21 +224,21 @@ model RolePermission {
 /// A refresh-token session. Tokens rotate on every refresh; all rotations share a familyId so
 /// that reuse of a rotated token can revoke the whole chain.
 model Session {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String    @db.Uuid
-  familyId     String    @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  familyId      String    @db.Uuid
   /// SHA-256 of the refresh token. The raw token is only ever held by the browser cookie.
-  tokenHash    String    @unique
-  expiresAt    DateTime
-  revokedAt    DateTime?
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
   revokedReason String?
-  replacedById String?   @db.Uuid
-  ipAddress    String?
-  userAgent    String?
-  lastUsedAt   DateTime  @default(now())
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  user         AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedById  String?   @db.Uuid
+  ipAddress     String?
+  userAgent     String?
+  lastUsedAt    DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([familyId])
@@ -283,13 +286,13 @@ model MediaAsset {
   updatedAt       DateTime        @updatedAt
   uploadedBy      AdminUser?      @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
 
-  pagesFeatured        Page[]
-  servicesCover        Service[]
-  technologyLogos      Technology[]
-  testimonialAvatars   Testimonial[]
-  teamPhotos           TeamMember[]
-  applicationResumes   JobApplication[]
-  inquiryAttachments   ProjectInquiry[]
+  pagesFeatured      Page[]
+  servicesCover      Service[]
+  technologyLogos    Technology[]
+  testimonialAvatars Testimonial[]
+  teamPhotos         TeamMember[]
+  applicationResumes JobApplication[]
+  inquiryAttachments ProjectInquiry[]
 
   @@index([purpose, createdAt])
   @@index([mimeType])
@@ -493,27 +496,27 @@ model Job {
 }
 
 model JobApplication {
-  id            String            @id @default(uuid()) @db.Uuid
+  id              String            @id @default(uuid()) @db.Uuid
   /// Null for general (unsolicited) applications.
-  jobId         String?           @db.Uuid
-  fullName      String
-  email         String
-  phone         String
-  coverLetter   String?
-  portfolioUrl  String?
-  linkedinUrl   String?
-  resumeId      String?           @db.Uuid
-  status        ApplicationStatus @default(RECEIVED)
-  internalNotes String?
-  consentAt     DateTime
-  ipHash        String?
-  statusChangedAt DateTime        @default(now())
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-  job           Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
-  resume        MediaAsset?       @relation(fields: [resumeId], references: [id], onDelete: SetNull)
-  interview     Interview?
-  emails        EmailMessage[]
+  jobId           String?           @db.Uuid
+  fullName        String
+  email           String
+  phone           String
+  coverLetter     String?
+  portfolioUrl    String?
+  linkedinUrl     String?
+  resumeId        String?           @db.Uuid
+  status          ApplicationStatus @default(RECEIVED)
+  internalNotes   String?
+  consentAt       DateTime
+  ipHash          String?
+  statusChangedAt DateTime          @default(now())
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  job             Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  resume          MediaAsset?       @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  interview       Interview?
+  emails          EmailMessage[]
 
   @@index([jobId, status])
   @@index([status, createdAt])
@@ -741,24 +744,28 @@ model Redirect {
 // ============================================================ Email outbox & audit
 
 model EmailMessage {
-  id            String      @id @default(uuid()) @db.Uuid
+  id                String      @id @default(uuid()) @db.Uuid
   /// Idempotency key: a second enqueue with the same key is ignored, so a retried request or
   /// a duplicate submission can never send the same notification twice.
-  dedupeKey     String?     @unique
+  dedupeKey         String?     @unique
   /// Set for candidate-facing mail so the admin can see delivery status on the application.
-  applicationId String?     @db.Uuid
-  toAddress     String
-  subject       String
-  html          String
-  text          String
-  category      String
-  status        EmailStatus @default(PENDING)
-  attempts      Int         @default(0)
-  lastError     String?
-  nextAttemptAt DateTime    @default(now())
-  sentAt        DateTime?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  applicationId     String?     @db.Uuid
+  toAddress         String
+  subject           String
+  html              String
+  text              String
+  category          String
+  status            EmailStatus @default(PENDING)
+  attempts          Int         @default(0)
+  /// Transport that last handled this message: `resend` or `smtp`.
+  provider          String?
+  /// The provider's own id for an accepted message, for cross-referencing in their dashboard.
+  providerMessageId String?
+  lastError         String?
+  nextAttemptAt     DateTime    @default(now())
+  sentAt            DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   application JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 
@@ -788,4 +795,210 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([targetType, targetId])
   @@map("audit_logs")
+}
+
+// ============================================================ Client portal
+//
+// A deliberately separate identity domain from AdminUser: its own users, sessions and tokens,
+// so a client account can never be used to reach the CMS and vice versa. Hosting panel secrets
+// are stored encrypted (AES-256-GCM) and are never selected by any read endpoint.
+
+enum ClientAccountStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum ClientUserRole {
+  OWNER
+  MANAGER
+  VIEWER
+}
+
+enum ClientSiteStatus {
+  BUILDING
+  LIVE
+  MAINTENANCE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum ClientSiteEnvironment {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+}
+
+enum ControlPanelProvider {
+  CPANEL
+  PLESK
+  DIRECTADMIN
+  WORDPRESS
+  ASVA_CMS
+  CUSTOM
+}
+
+enum PanelAccessAction {
+  SESSION_CREATED
+  SESSION_FAILED
+  CREDENTIALS_REVEALED
+}
+
+/// A client organisation. Sites and portal users both hang off the account, never off each other.
+model ClientAccount {
+  id           String              @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String              @unique
+  contactEmail String?
+  contactPhone String?
+  status       ClientAccountStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  users ClientUser[]
+  sites ClientSite[]
+
+  @@index([status, name])
+  @@map("client_accounts")
+}
+
+model ClientUser {
+  id                  String         @id @default(uuid()) @db.Uuid
+  accountId           String         @db.Uuid
+  email               String         @unique
+  name                String
+  /// Argon2id hash. Null until the invited client sets a password.
+  passwordHash        String?
+  role                ClientUserRole @default(MANAGER)
+  isActive            Boolean        @default(true)
+  emailVerifiedAt     DateTime?
+  lastLoginAt         DateTime?
+  failedLoginAttempts Int            @default(0)
+  lockedUntil         DateTime?
+  passwordChangedAt   DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  account    ClientAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sessions   ClientSession[]
+  tokens     ClientAuthToken[]
+  siteAccess ClientSiteAccess[]
+  panelLogs  PanelAccessLog[]
+
+  @@index([accountId, isActive])
+  @@map("client_users")
+}
+
+model ClientSession {
+  id            String     @id @default(uuid()) @db.Uuid
+  clientUserId  String     @db.Uuid
+  familyId      String     @db.Uuid
+  /// SHA-256 of the refresh token; the raw token only ever lives in the browser cookie.
+  tokenHash     String     @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?
+  replacedById  String?    @db.Uuid
+  ipAddress     String?
+  userAgent     String?
+  lastUsedAt    DateTime   @default(now())
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  clientUser    ClientUser @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+
+  @@index([clientUserId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("client_sessions")
+}
+
+model ClientAuthToken {
+  id           String       @id @default(uuid()) @db.Uuid
+  clientUserId String       @db.Uuid
+  purpose      TokenPurpose
+  tokenHash    String       @unique
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  clientUser   ClientUser   @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+
+  @@index([clientUserId, purpose])
+  @@index([expiresAt])
+  @@map("client_auth_tokens")
+}
+
+/// A website ASVA built or hosts for a client, plus how its control panel is reached.
+model ClientSite {
+  id                     String                @id @default(uuid()) @db.Uuid
+  accountId              String                @db.Uuid
+  name                   String
+  primaryDomain          String
+  environment            ClientSiteEnvironment @default(PRODUCTION)
+  status                 ClientSiteStatus      @default(LIVE)
+  panelProvider          ControlPanelProvider  @default(CPANEL)
+  /// Fallback destination when no single-sign-on session can be minted. Always https://.
+  panelUrl               String?
+  panelUsername          String?
+  /// AES-256-GCM ciphertext of the panel password. Never returned by a read endpoint.
+  panelPasswordEncrypted String?
+  /// WHM host used for the `create_user_session` call that mints one-time panel sessions.
+  whmHost                String?
+  whmUsername            String?
+  /// AES-256-GCM ciphertext of the WHM API token.
+  whmApiTokenEncrypted   String?
+  notes                  String?
+  secretsUpdatedAt       DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+
+  account   ClientAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  access    ClientSiteAccess[]
+  panelLogs PanelAccessLog[]
+
+  @@unique([accountId, primaryDomain])
+  @@index([accountId, status])
+  @@map("client_sites")
+}
+
+/// Which sites a client user may see. Listed capabilities can only narrow the user's role.
+model ClientSiteAccess {
+  id           String     @id @default(uuid()) @db.Uuid
+  clientUserId String     @db.Uuid
+  siteId       String     @db.Uuid
+  /// Empty means "whatever the role allows".
+  capabilities String[]   @default([])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  clientUser   ClientUser @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+  site         ClientSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([clientUserId, siteId])
+  @@index([siteId])
+  @@map("client_site_access")
+}
+
+/// Every panel open and credential reveal, so access to a client's hosting is accountable.
+model PanelAccessLog {
+  id           String            @id @default(uuid()) @db.Uuid
+  clientUserId String?           @db.Uuid
+  siteId       String?           @db.Uuid
+  /// Snapshots so the entry stays readable after the user or site is deleted.
+  actorEmail   String?
+  siteDomain   String?
+  action       PanelAccessAction
+  reason       String?
+  detail       String?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime          @default(now())
+
+  clientUser ClientUser? @relation(fields: [clientUserId], references: [id], onDelete: SetNull)
+  site       ClientSite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([siteId, createdAt])
+  @@index([clientUserId, createdAt])
+  @@map("panel_access_logs")
 }

@@ -215,7 +215,7 @@ export class CareersService {
         emails: {
           orderBy: { createdAt: 'desc' },
           take: 25,
-          select: { id: true, toAddress: true, subject: true, category: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true },
+          select: { id: true, toAddress: true, subject: true, category: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true, provider: true, providerMessageId: true },
         },
       },
     });

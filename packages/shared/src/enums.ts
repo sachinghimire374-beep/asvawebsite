@@ -68,8 +68,24 @@ export type InterviewMode = (typeof INTERVIEW_MODES)[number];
 /** Interviews are scheduled in Nepal time unless an admin explicitly picks another zone. */
 export const DEFAULT_INTERVIEW_TIMEZONE = 'Asia/Kathmandu';
 
-export const EMAIL_STATUSES = ['PENDING', 'SENT', 'FAILED', 'SKIPPED'] as const;
+export const EMAIL_STATUSES = ['PENDING', 'SENDING', 'SENT', 'FAILED', 'SKIPPED'] as const;
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
+
+export const CLIENT_ACCOUNT_STATUSES = ['ACTIVE', 'SUSPENDED', 'ARCHIVED'] as const;
+export type ClientAccountStatus = (typeof CLIENT_ACCOUNT_STATUSES)[number];
+
+export const CLIENT_SITE_STATUSES = ['BUILDING', 'LIVE', 'MAINTENANCE', 'SUSPENDED', 'ARCHIVED'] as const;
+export type ClientSiteStatus = (typeof CLIENT_SITE_STATUSES)[number];
+
+export const CLIENT_SITE_ENVIRONMENTS = ['PRODUCTION', 'STAGING', 'DEVELOPMENT'] as const;
+export type ClientSiteEnvironment = (typeof CLIENT_SITE_ENVIRONMENTS)[number];
+
+/** Which kind of hosting/admin panel a client site is managed through. */
+export const CONTROL_PANEL_PROVIDERS = ['CPANEL', 'PLESK', 'DIRECTADMIN', 'WORDPRESS', 'ASVA_CMS', 'CUSTOM'] as const;
+export type ControlPanelProvider = (typeof CONTROL_PANEL_PROVIDERS)[number];
+
+export const PANEL_ACCESS_ACTIONS = ['SESSION_CREATED', 'SESSION_FAILED', 'CREDENTIALS_REVEALED'] as const;
+export type PanelAccessAction = (typeof PANEL_ACCESS_ACTIONS)[number];
 
 export const NAVIGATION_MENU_KEYS = ['HEADER', 'FOOTER_QUICK_LINKS', 'FOOTER_LEGAL'] as const;
 export type NavigationMenuKey = (typeof NAVIGATION_MENU_KEYS)[number];
@@ -151,10 +167,41 @@ export const LABELS = {
   } satisfies Record<PreferredContactMethod, string>,
   emailStatus: {
     PENDING: 'Pending',
+    SENDING: 'Sending',
     SENT: 'Sent',
     FAILED: 'Failed',
     SKIPPED: 'Skipped (not configured)',
   } satisfies Record<EmailStatus, string>,
+  clientAccountStatus: {
+    ACTIVE: 'Active',
+    SUSPENDED: 'Suspended',
+    ARCHIVED: 'Archived',
+  } satisfies Record<ClientAccountStatus, string>,
+  clientSiteStatus: {
+    BUILDING: 'In development',
+    LIVE: 'Live',
+    MAINTENANCE: 'Maintenance',
+    SUSPENDED: 'Suspended',
+    ARCHIVED: 'Archived',
+  } satisfies Record<ClientSiteStatus, string>,
+  clientSiteEnvironment: {
+    PRODUCTION: 'Production',
+    STAGING: 'Staging',
+    DEVELOPMENT: 'Development',
+  } satisfies Record<ClientSiteEnvironment, string>,
+  controlPanelProvider: {
+    CPANEL: 'cPanel',
+    PLESK: 'Plesk',
+    DIRECTADMIN: 'DirectAdmin',
+    WORDPRESS: 'WordPress admin',
+    ASVA_CMS: 'ASVA CMS',
+    CUSTOM: 'Other panel',
+  } satisfies Record<ControlPanelProvider, string>,
+  panelAccessAction: {
+    SESSION_CREATED: 'Panel opened',
+    SESSION_FAILED: 'Panel open failed',
+    CREDENTIALS_REVEALED: 'Credentials revealed',
+  } satisfies Record<PanelAccessAction, string>,
   navigationMenu: {
     HEADER: 'Header navigation',
     FOOTER_QUICK_LINKS: 'Footer — quick links',

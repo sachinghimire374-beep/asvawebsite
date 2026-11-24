@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Briefcase,
+  Building2,
   ClipboardList,
   Cpu,
   FileText,
@@ -66,6 +67,10 @@ export const ADMIN_NAV: NavGroup[] = [
       { label: 'Contact submissions', href: '/admin/contact', icon: Mail, permissions: [P.CONTACT_READ] },
       { label: 'Newsletter', href: '/admin/newsletter', icon: MailCheck, permissions: [P.NEWSLETTER_READ] },
     ],
+  },
+  {
+    label: 'Clients',
+    items: [{ label: 'Client accounts', href: '/admin/clients', icon: Building2, permissions: [P.CLIENTS_MANAGE, P.CLIENT_SITES_MANAGE] }],
   },
   {
     label: 'Careers',

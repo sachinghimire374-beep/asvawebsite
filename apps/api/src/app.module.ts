@@ -12,6 +12,7 @@ import { AuditController } from './audit/audit.controller.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthGuard, CsrfGuard, PermissionsGuard } from './auth/guards.js';
 import { CareersModule } from './careers/careers.module.js';
+import { ClientPortalModule } from './client-portal/client-portal.module.js';
 import { AllExceptionsFilter } from './common/exception.filter.js';
 import { ResponseEnvelopeInterceptor } from './common/http.js';
 import { ZodValidationPipe } from './common/zod.js';
@@ -76,6 +77,7 @@ const env = loadEnv();
     ContactModule,
     InquiriesModule,
     CareersModule,
+    ClientPortalModule,
     NewsletterModule,
     DashboardModule,
     SeoModule,

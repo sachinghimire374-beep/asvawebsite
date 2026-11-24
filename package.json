@@ -46,5 +46,8 @@
   },
   "overrides": {
     "multer": "^2.5.0"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.1"
   }
 }

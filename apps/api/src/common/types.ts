@@ -9,8 +9,23 @@ export interface Principal {
   permissions: string[];
 }
 
+/**
+ * The signed-in client portal user. Structurally distinct from `Principal` and carried on its
+ * own request property, so a client can never be read where an admin is expected.
+ */
+export interface ClientPrincipalLike {
+  id: string;
+  email: string;
+  name: string;
+  sessionId: string;
+  accountId: string;
+  role: string;
+  capabilities: string[];
+}
+
 export interface AppRequest extends Request {
   user?: Principal;
+  client?: ClientPrincipalLike;
 }
 
 /** Minimal request context passed into services for audit logging. */

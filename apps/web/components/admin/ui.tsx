@@ -211,6 +211,7 @@ const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'secondary' | 'inf
   APPROVED: 'success',
   SUBSCRIBED: 'success',
   UNSUBSCRIBED: 'secondary',
+  SENDING: 'default',
   SENT: 'success',
   FAILED: 'danger',
   SKIPPED: 'warning',

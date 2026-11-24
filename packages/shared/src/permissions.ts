@@ -35,6 +35,10 @@ export const PERMISSIONS = {
   APPLICATIONS_INTERVIEW: 'applications.interview',
   APPLICATIONS_DELETE: 'applications.delete',
 
+  CLIENTS_MANAGE: 'clients.manage',
+  CLIENT_SITES_MANAGE: 'client-sites.manage',
+  CLIENT_SECRETS_MANAGE: 'client-secrets.manage',
+
   SETTINGS_MANAGE: 'settings.manage',
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
@@ -74,6 +78,9 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'applications.resume': { group: 'Careers', description: 'Download applicant resumes' },
   'applications.interview': { group: 'Careers', description: 'Schedule and reschedule candidate interviews' },
   'applications.delete': { group: 'Careers', description: 'Permanently delete applications' },
+  'clients.manage': { group: 'Clients', description: 'Create client accounts and invite or deactivate client portal users' },
+  'client-sites.manage': { group: 'Clients', description: 'Add and edit the websites assigned to a client account' },
+  'client-secrets.manage': { group: 'Clients', description: 'Set and rotate the hosting panel credentials stored for a client site' },
   'settings.manage': { group: 'System', description: 'Change global website settings' },
   'users.manage': { group: 'System', description: 'Invite, edit and deactivate admin users' },
   'roles.manage': { group: 'System', description: 'Change role permissions' },
@@ -82,7 +89,7 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'email.retry': { group: 'System', description: 'Re-queue failed notification emails for delivery' },
 };
 
-export const ROLE_KEYS = ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER'] as const;
+export const ROLE_KEYS = ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS'] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
 const P = PERMISSIONS;
@@ -121,6 +128,11 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; description: string;
       P.NEWSLETTER_READ,
       P.NEWSLETTER_EXPORT,
     ],
+  },
+  CLIENT_SUCCESS: {
+    name: 'Client Success',
+    description: 'Onboards client portal accounts and the websites assigned to them. Cannot read or rotate stored panel credentials.',
+    permissions: [P.DASHBOARD_VIEW, P.CLIENTS_MANAGE, P.CLIENT_SITES_MANAGE, P.EMAIL_READ],
   },
   HR_MANAGER: {
     name: 'HR Manager',

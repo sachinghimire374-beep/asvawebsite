@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "npm run db:generate && tsc -p tsconfig.build.json",
-    "dev": "npm run db:generate && concurrently -k -n tsc,node -c blue,green \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch-path=dist --env-file-if-exists=../../.env --env-file-if-exists=.env dist/main.js\"",
+    "dev": "npm run db:generate && concurrently -k -n tsc,api -c blue,green \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node scripts/dev-watch.mjs\"",
     "start": "node dist/main.js",
     "typecheck": "npm run db:generate && tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test",
@@ -19,7 +19,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:demo": "tsx prisma/seed.ts --demo",
     "db:sync-permissions": "tsx prisma/seed.ts --permissions-only",
-    "admin:create": "tsx scripts/create-admin.ts"
+    "admin:create": "tsx scripts/create-admin.ts",
+    "client:create": "tsx scripts/create-client.ts",
+    "mail:test": "tsx scripts/send-test-email.ts"
   },
   "dependencies": {
     "@asva/shared": "1.0.0",
@@ -48,6 +50,7 @@
     "pino-http": "^11.0.0",
     "prisma": "^7.10.1",
     "reflect-metadata": "^0.2.2",
+    "resend": "^6.39.0",
     "rxjs": "^7.8.2",
     "sanitize-html": "^2.18.1",
     "sharp": "^0.35.5",
