@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 const PUBLIC_ADMIN_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/reset-password', '/admin/accept-invite'];
+const PUBLIC_MANAGER_PATHS = ['/client-manager/login', '/client-manager/forgot-password', '/client-manager/reset-password', '/client-manager/accept-invite'];
 const PUBLIC_CLIENT_PATHS = ['/client/login', '/client/forgot-password', '/client/reset-password', '/client/accept-invite'];
 
 /**
@@ -12,6 +13,7 @@ const PUBLIC_CLIENT_PATHS = ['/client/login', '/client/forgot-password', '/clien
  */
 const AREAS = [
   { prefix: '/admin', login: '/admin/login', hint: 'asva_session', publicPaths: PUBLIC_ADMIN_PATHS },
+  { prefix: '/client-manager', login: '/client-manager/login', hint: 'asva_session', publicPaths: PUBLIC_MANAGER_PATHS },
   { prefix: '/client', login: '/client/login', hint: 'asva_client_session', publicPaths: PUBLIC_CLIENT_PATHS },
 ] as const;
 
@@ -31,5 +33,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/client/:path*'],
+  matcher: ['/admin/:path*', '/client-manager/:path*', '/client/:path*'],
 };

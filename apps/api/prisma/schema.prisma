@@ -168,6 +168,7 @@ model AdminUser {
   uploadedMedia        MediaAsset[]
   approvedTestimonials Testimonial[]
   scheduledInterviews  Interview[]
+  managedClients       ClientAccount[]   @relation("ClientAccountManager")
 
   @@map("admin_users")
 }
@@ -849,23 +850,27 @@ enum PanelAccessAction {
 
 /// A client organisation. Sites and portal users both hang off the account, never off each other.
 model ClientAccount {
-  id           String              @id @default(uuid()) @db.Uuid
-  name         String
-  slug         String              @unique
+  id                String              @id @default(uuid()) @db.Uuid
+  name              String
+  slug              String              @unique
   /// The won project inquiry this client came from, when it was created by conversion.
-  inquiryId    String?             @unique @db.Uuid
-  contactEmail String?
-  contactPhone String?
-  status       ClientAccountStatus @default(ACTIVE)
-  notes        String?
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  inquiryId         String?             @unique @db.Uuid
+  /// The staff Client Manager responsible for this client account.
+  assignedManagerId String?             @db.Uuid
+  contactEmail      String?
+  contactPhone      String?
+  status            ClientAccountStatus @default(ACTIVE)
+  notes             String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
-  users   ClientUser[]
-  sites   ClientSite[]
-  inquiry ProjectInquiry? @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  users           ClientUser[]
+  sites           ClientSite[]
+  inquiry         ProjectInquiry? @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  assignedManager AdminUser?      @relation("ClientAccountManager", fields: [assignedManagerId], references: [id], onDelete: SetNull)
 
   @@index([status, name])
+  @@index([assignedManagerId, status])
   @@map("client_accounts")
 }
 

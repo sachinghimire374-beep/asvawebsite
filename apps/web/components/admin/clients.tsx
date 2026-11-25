@@ -77,16 +77,32 @@ interface ClientAccountDetail {
   contactPhone: string | null;
   status: string;
   notes: string | null;
+  assignedManagerId: string | null;
+  assignedManager: { id: string; name: string; email: string } | null;
   users: ClientUserRow[];
   sites: ClientSiteRow[];
   secretsConfigured: boolean;
+}
+
+interface ManagerOption {
+  id: string;
+  name: string;
+  email: string;
 }
 
 /* ------------------------------------------------------------------ list */
 
 export function ClientAccountsList() {
   return (
-    <ResourceList<{ id: string; name: string; slug: string; status: string; contactEmail: string | null; _count?: { users: number; sites: number } }>
+    <ResourceList<{
+      id: string;
+      name: string;
+      slug: string;
+      status: string;
+      contactEmail: string | null;
+      assignedManager?: { id: string; name: string; email: string } | null;
+      _count?: { users: number; sites: number };
+    }>
       title="Client accounts"
       description="Clients who can sign in to the portal and reach their website’s control panel."
       permission={PERMISSIONS.CLIENTS_MANAGE}
@@ -115,6 +131,20 @@ export function ClientAccountsList() {
           ),
         },
         { key: 'status', header: 'Status', cell: (r) => <StatusBadge status={r.status} label={LABELS.clientAccountStatus[r.status as 'ACTIVE']} /> },
+        {
+          key: 'manager',
+          header: 'Client manager',
+          hideOnMobile: true,
+          cell: (r) =>
+            r.assignedManager ? (
+              <div>
+                <p className="text-sm font-medium">{r.assignedManager.name}</p>
+                <p className="text-xs text-muted-foreground">{r.assignedManager.email}</p>
+              </div>
+            ) : (
+              <span className="text-xs text-muted-foreground">Unassigned</span>
+            ),
+        },
         { key: 'sites', header: 'Websites', cell: (r) => <span className="tabular-nums">{r._count?.sites ?? 0}</span> },
         { key: 'users', header: 'Portal users', hideOnMobile: true, cell: (r) => <span className="tabular-nums">{r._count?.users ?? 0}</span> },
       ]}
@@ -125,6 +155,11 @@ export function ClientAccountsList() {
 /* ------------------------------------------------------------------ account form (new + edit) */
 
 function AccountFields({ form }: { form: ReturnType<typeof useForm<ClientAccountInput>> }) {
+  const { data: managers } = useQuery({
+    queryKey: ['client-managers'],
+    queryFn: () => api<ManagerOption[]>('/admin/clients/managers'),
+  });
+
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field id="client-name" label="Client name" required error={form.formState.errors.name?.message}>
@@ -154,6 +189,21 @@ function AccountFields({ form }: { form: ReturnType<typeof useForm<ClientAccount
           ))}
         </NativeSelect>
       </Field>
+      <Field
+        id="client-manager"
+        label="Assigned Client Manager"
+        hint="Can view and manage this client in the Client Manager portal."
+        error={form.formState.errors.assignedManagerId?.message}
+      >
+        <NativeSelect {...form.register('assignedManagerId')}>
+          <option value="">Unassigned</option>
+          {(managers ?? []).map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.email})
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
       <div className="sm:col-span-2">
         <Field id="client-notes" label="Internal notes" hint="Never shown to the client.">
           <Textarea rows={3} {...form.register('notes')} />
@@ -167,7 +217,7 @@ export function NewClientAccount() {
   const router = useRouter();
   const form = useForm<ClientAccountInput>({
     resolver: zodResolver(clientAccountSchema),
-    defaultValues: { name: '', slug: '', contactEmail: null, contactPhone: null, status: 'ACTIVE', notes: null },
+    defaultValues: { name: '', slug: '', contactEmail: null, contactPhone: null, status: 'ACTIVE', notes: null, assignedManagerId: '' },
   });
   const create = useMutation({
     mutationFn: (values: ClientAccountInput) => api<{ id: string }>('/admin/clients', { method: 'POST', body: values }),
@@ -571,6 +621,7 @@ export function ClientAccountDetailView({ accountId }: { accountId: string }) {
       contactPhone: account.contactPhone,
       status: account.status as 'ACTIVE',
       notes: account.notes,
+      assignedManagerId: account.assignedManagerId ?? '',
     });
     setInitialised(true);
   }
@@ -634,6 +685,9 @@ export function ClientAccountDetailView({ accountId }: { accountId: string }) {
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge status={account.status} label={LABELS.clientAccountStatus[account.status as 'ACTIVE']} />
             <span className="text-muted-foreground">{account.slug}</span>
+            {account.assignedManager && (
+              <Badge variant="secondary">Manager: {account.assignedManager.name}</Badge>
+            )}
           </span>
         }
         actions={

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect } from 'react';
-import { hasPermission, type AuthUser, type PermissionKey } from '@asva/shared';
+import { hasPermission, PERMISSIONS, type AuthUser, type PermissionKey } from '@asva/shared';
 import { api, ApiError } from '@/lib/api/client';
 
 interface AuthContextValue {
@@ -38,6 +38,17 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (error instanceof ApiError && error.status === 401) toLogin();
   }, [error, toLogin]);
+
+  useEffect(() => {
+    if (
+      user &&
+      pathname.startsWith('/admin') &&
+      user.permissions.includes(PERMISSIONS.ASSIGNED_CLIENTS_MANAGE) &&
+      !user.permissions.includes(PERMISSIONS.DASHBOARD_VIEW)
+    ) {
+      router.replace('/client-manager');
+    }
+  }, [pathname, router, user]);
 
   useEffect(() => {
     window.addEventListener('asva:unauthenticated', toLogin);

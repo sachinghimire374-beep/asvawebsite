@@ -17,6 +17,7 @@ const ACTION_GROUPS = [
   { value: 'role.', label: 'Roles' },
   { value: 'settings.', label: 'Settings' },
   { value: 'inquiry.', label: 'Leads' },
+  { value: 'client.', label: 'Clients' },
   { value: 'application.', label: 'Applications' },
   { value: 'page.', label: 'Pages' },
   { value: 'service.', label: 'Services' },

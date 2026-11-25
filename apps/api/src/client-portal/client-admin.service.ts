@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   CLIENT_ROLES,
+  PERMISSIONS,
+  type ClientAccountQuery,
   type ClientAccountValues,
   type ClientSiteAccessValues,
   type ClientSiteValues,
@@ -80,14 +82,74 @@ export class ClientAdminService {
 
   // ---------------------------------------------------------------- accounts
 
-  async listAccounts(query: ListQuery) {
-    const where = searchFilter(query.q, ['name', 'slug', 'contactEmail']);
+  async listAssignableManagers() {
+    return this.prisma.adminUser.findMany({
+      where: {
+        isActive: true,
+        roles: {
+          some: {
+            role: {
+              OR: [
+                { key: 'CLIENT_MANAGER' },
+                { permissions: { some: { permission: { key: PERMISSIONS.ASSIGNED_CLIENTS_MANAGE } } } },
+              ],
+            },
+          },
+        },
+      },
+      select: { id: true, name: true, email: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  private async assertValidManager(managerId: string | null | undefined) {
+    if (!managerId) return null;
+    const manager = await this.prisma.adminUser.findFirst({
+      where: {
+        id: managerId,
+        isActive: true,
+        roles: {
+          some: {
+            role: {
+              OR: [
+                { key: 'CLIENT_MANAGER' },
+                { permissions: { some: { permission: { key: PERMISSIONS.ASSIGNED_CLIENTS_MANAGE } } } },
+              ],
+            },
+          },
+        },
+      },
+      select: { id: true, name: true, email: true },
+    });
+    if (!manager) {
+      throw new BadRequestException({
+        code: 'INVALID_MANAGER',
+        message: 'Clients can only be assigned to active users with the Client Manager role.',
+        details: [{ path: 'assignedManagerId', message: 'Select an active Client Manager' }],
+      });
+    }
+    return manager;
+  }
+
+  async listAccounts(query: ClientAccountQuery) {
+    const where = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.assignedManagerId === 'unassigned'
+        ? { assignedManagerId: null }
+        : query.assignedManagerId
+          ? { assignedManagerId: query.assignedManagerId }
+          : {}),
+      ...searchFilter(query.q, ['name', 'slug', 'contactEmail']),
+    };
     const [items, total] = await Promise.all([
       this.prisma.clientAccount.findMany({
         where,
         orderBy: { name: 'asc' },
         ...pageArgs(query),
-        include: { _count: { select: { users: true, sites: true } } },
+        include: {
+          assignedManager: { select: { id: true, name: true, email: true } },
+          _count: { select: { users: true, sites: true } },
+        },
       }),
       this.prisma.clientAccount.count({ where }),
     ]);
@@ -98,6 +160,7 @@ export class ClientAdminService {
     const account = await this.prisma.clientAccount.findUnique({
       where: { id },
       include: {
+        assignedManager: { select: { id: true, name: true, email: true } },
         sites: { select: siteSelectInternal, orderBy: { name: 'asc' } },
         users: { select: userSelect, orderBy: { createdAt: 'asc' } },
       },
@@ -113,8 +176,29 @@ export class ClientAdminService {
 
   async createAccount(body: ClientAccountValues, actor: Principal, meta: RequestMeta) {
     await this.assertSlugFree(body.slug);
-    const account = await this.prisma.clientAccount.create({ data: body });
-    await this.audit.log({ actor, action: 'client.account.created', targetType: 'ClientAccount', targetId: account.id, metadata: { name: account.name }, meta });
+    const manager = await this.assertValidManager(body.assignedManagerId);
+    const account = await this.prisma.clientAccount.create({
+      data: body,
+      include: { assignedManager: { select: { id: true, name: true, email: true } } },
+    });
+    await this.audit.log({
+      actor,
+      action: 'client.account.created',
+      targetType: 'ClientAccount',
+      targetId: account.id,
+      metadata: { name: account.name, assignedManagerId: manager?.id ?? null, assignedManagerName: manager?.name ?? null },
+      meta,
+    });
+    if (manager) {
+      await this.audit.log({
+        actor,
+        action: 'client.account.assigned',
+        targetType: 'ClientAccount',
+        targetId: account.id,
+        metadata: { name: account.name, fromManagerId: null, toManagerId: manager.id, toManagerName: manager.name },
+        meta,
+      });
+    }
     return account;
   }
 
@@ -122,8 +206,13 @@ export class ClientAdminService {
     const existing = await this.prisma.clientAccount.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Client account not found.' });
     if (body.slug !== existing.slug) await this.assertSlugFree(body.slug);
+    const manager = body.assignedManagerId !== undefined ? await this.assertValidManager(body.assignedManagerId) : null;
 
-    const account = await this.prisma.clientAccount.update({ where: { id }, data: body });
+    const account = await this.prisma.clientAccount.update({
+      where: { id },
+      data: body,
+      include: { assignedManager: { select: { id: true, name: true, email: true } } },
+    });
     // Suspending or archiving an account must take effect immediately, not at token expiry.
     if (body.status !== 'ACTIVE' && existing.status === 'ACTIVE') {
       await this.prisma.clientSession.updateMany({
@@ -132,6 +221,21 @@ export class ClientAdminService {
       });
     }
     await this.audit.log({ actor, action: 'client.account.updated', targetType: 'ClientAccount', targetId: id, metadata: { status: body.status }, meta });
+    if (body.assignedManagerId !== undefined && body.assignedManagerId !== existing.assignedManagerId) {
+      await this.audit.log({
+        actor,
+        action: 'client.account.assigned',
+        targetType: 'ClientAccount',
+        targetId: id,
+        metadata: {
+          name: account.name,
+          fromManagerId: existing.assignedManagerId,
+          toManagerId: body.assignedManagerId,
+          toManagerName: manager?.name ?? null,
+        },
+        meta,
+      });
+    }
     return account;
   }
 
@@ -184,6 +288,7 @@ export class ClientAdminService {
 
     // Check both uniqueness rules up front so the form can show a field error instead of a 500.
     await this.assertSlugFree(body.slug);
+    const manager = await this.assertValidManager(body.assignedManagerId);
     const emailClash = await this.prisma.clientUser.findUnique({ where: { email: body.ownerEmail }, select: { id: true } });
     if (emailClash) {
       throw new ConflictException({
@@ -201,6 +306,7 @@ export class ClientAdminService {
           contactEmail: inquiry.email,
           contactPhone: inquiry.phone,
           inquiryId: inquiry.id,
+          assignedManagerId: manager?.id ?? null,
           notes: `Converted from project inquiry on ${new Date().toISOString().slice(0, 10)} by ${actor.name}.`,
         },
       });

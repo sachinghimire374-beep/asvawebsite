@@ -108,6 +108,11 @@ export function SiteFooter({ settings, navigation, services }: { settings: Publi
                 Client portal
               </Link>
             </li>
+            <li>
+              <Link href="/client-manager/login" className="transition-colors hover:text-ink">
+                Client manager
+              </Link>
+            </li>
             {navigation.FOOTER_LEGAL.map((item) => (
               <li key={item.id}>
                 <Link href={item.href} className="transition-colors hover:text-ink">

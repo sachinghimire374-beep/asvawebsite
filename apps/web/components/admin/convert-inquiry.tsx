@@ -8,7 +8,7 @@
  * the domain is the exception, since it is rarely known at enquiry time.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Copy, ExternalLink, UserPlus } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -71,7 +71,14 @@ export function ConvertInquiryCard({ inquiry, onConverted }: { inquiry: Inquiry;
       ownerEmail: inquiry.email,
       ownerName: inquiry.fullName,
       skipInvitation: false,
+      assignedManagerId: '',
     },
+  });
+
+  const { data: managers } = useQuery({
+    queryKey: ['client-managers'],
+    queryFn: () => api<{ id: string; name: string; email: string }[]>('/admin/clients/managers'),
+    enabled: allowed && open,
   });
 
   const convert = useMutation({
@@ -211,6 +218,23 @@ export function ConvertInquiryCard({ inquiry, onConverted }: { inquiry: Inquiry;
               <Field id="c-owner-email" label="Owner email" required error={form.formState.errors.ownerEmail?.message}>
                 <Input type="email" {...form.register('ownerEmail')} />
               </Field>
+              <div className="sm:col-span-2">
+                <Field
+                  id="c-manager"
+                  label="Assigned Client Manager"
+                  hint="Optional — assign a manager to look after this client."
+                  error={form.formState.errors.assignedManagerId?.message}
+                >
+                  <NativeSelect {...form.register('assignedManagerId')}>
+                    <option value="">Unassigned</option>
+                    {(managers ?? []).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.email})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
             </div>
 
             <label className="flex items-start gap-2.5 rounded-lg border bg-muted/20 p-3">

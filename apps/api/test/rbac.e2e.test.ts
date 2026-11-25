@@ -8,7 +8,7 @@ import { bootstrap, createUser, login, type Session } from './helpers.js';
 describe('Role-based access control', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  const s: Record<'admin' | 'editor' | 'sales' | 'hr' | 'none', Session> = {} as never;
+  const s: Record<'admin' | 'editor' | 'sales' | 'hr' | 'manager' | 'none', Session> = {} as never;
 
   beforeAll(async () => {
     ({ app, prisma } = await bootstrap());
@@ -17,6 +17,7 @@ describe('Role-based access control', () => {
       editor: await createUser(prisma, ['EDITOR']),
       sales: await createUser(prisma, ['SALES_MANAGER']),
       hr: await createUser(prisma, ['HR_MANAGER']),
+      manager: await createUser(prisma, ['CLIENT_MANAGER']),
       none: await createUser(prisma, []),
     };
     for (const [k, u] of Object.entries(users)) s[k as keyof typeof s] = await login(app, u.email);
@@ -27,20 +28,39 @@ describe('Role-based access control', () => {
     ['/api/v1/admin/inquiries', 'sales', 200],
     ['/api/v1/admin/inquiries', 'editor', 403],
     ['/api/v1/admin/inquiries', 'hr', 403],
+    ['/api/v1/admin/inquiries', 'manager', 403],
     ['/api/v1/admin/applications', 'hr', 200],
     ['/api/v1/admin/applications', 'sales', 403],
     ['/api/v1/admin/applications', 'editor', 403],
+    ['/api/v1/admin/applications', 'manager', 403],
     ['/api/v1/admin/pages', 'editor', 200],
     ['/api/v1/admin/pages', 'sales', 403],
+    ['/api/v1/admin/pages', 'manager', 403],
     ['/api/v1/admin/settings', 'admin', 200],
     ['/api/v1/admin/settings', 'editor', 403],
+    ['/api/v1/admin/settings', 'manager', 403],
     ['/api/v1/admin/users', 'admin', 200],
     ['/api/v1/admin/users', 'hr', 403],
+    ['/api/v1/admin/users', 'manager', 403],
+    ['/api/v1/admin/clients', 'admin', 200],
+    ['/api/v1/admin/clients', 'manager', 403],
     ['/api/v1/admin/audit-logs', 'admin', 200],
     ['/api/v1/admin/audit-logs', 'editor', 403],
+    ['/api/v1/admin/audit-logs', 'manager', 403],
     ['/api/v1/admin/media', 'editor', 200],
     ['/api/v1/admin/media', 'sales', 403],
     ['/api/v1/admin/dashboard', 'none', 403],
+    ['/api/v1/admin/dashboard', 'manager', 403],
+    ['/api/v1/client-manager/dashboard', 'manager', 200],
+    ['/api/v1/client-manager/dashboard', 'admin', 200],
+    ['/api/v1/client-manager/dashboard', 'editor', 403],
+    ['/api/v1/client-manager/dashboard', 'sales', 403],
+    ['/api/v1/client-manager/dashboard', 'hr', 403],
+    ['/api/v1/client-manager/dashboard', 'none', 403],
+    ['/api/v1/client-manager/clients', 'manager', 200],
+    ['/api/v1/client-manager/clients', 'editor', 403],
+    ['/api/v1/client-manager/activity', 'manager', 200],
+    ['/api/v1/client-manager/activity', 'sales', 403],
   ];
 
   it.each(matrix)('GET %s as %s → %i', async (url, who, status) => {

@@ -38,6 +38,7 @@ export const PERMISSIONS = {
   CLIENTS_MANAGE: 'clients.manage',
   CLIENT_SITES_MANAGE: 'client-sites.manage',
   CLIENT_SECRETS_MANAGE: 'client-secrets.manage',
+  ASSIGNED_CLIENTS_MANAGE: 'assigned-clients.manage',
 
   SETTINGS_MANAGE: 'settings.manage',
   USERS_MANAGE: 'users.manage',
@@ -81,6 +82,7 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'clients.manage': { group: 'Clients', description: 'Create client accounts and invite or deactivate client portal users' },
   'client-sites.manage': { group: 'Clients', description: 'Add and edit the websites assigned to a client account' },
   'client-secrets.manage': { group: 'Clients', description: 'Set and rotate the hosting panel credentials stored for a client site' },
+  'assigned-clients.manage': { group: 'Clients', description: 'Access the Client Manager portal to view and manage assigned clients' },
   'settings.manage': { group: 'System', description: 'Change global website settings' },
   'users.manage': { group: 'System', description: 'Invite, edit and deactivate admin users' },
   'roles.manage': { group: 'System', description: 'Change role permissions' },
@@ -89,7 +91,7 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'email.retry': { group: 'System', description: 'Re-queue failed notification emails for delivery' },
 };
 
-export const ROLE_KEYS = ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS'] as const;
+export const ROLE_KEYS = ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS', 'CLIENT_MANAGER'] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
 const P = PERMISSIONS;
@@ -133,6 +135,11 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; description: string;
     name: 'Client Success',
     description: 'Onboards client portal accounts and the websites assigned to them. Cannot read or rotate stored panel credentials.',
     permissions: [P.DASHBOARD_VIEW, P.CLIENTS_MANAGE, P.CLIENT_SITES_MANAGE, P.EMAIL_READ],
+  },
+  CLIENT_MANAGER: {
+    name: 'Client Manager',
+    description: 'Views and manages only the client accounts and websites assigned to them in the Client Manager portal.',
+    permissions: [P.ASSIGNED_CLIENTS_MANAGE],
   },
   HR_MANAGER: {
     name: 'HR Manager',

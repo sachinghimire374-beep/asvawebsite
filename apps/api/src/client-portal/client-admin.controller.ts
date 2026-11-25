@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  clientAccountQuerySchema,
   clientAccountSchema,
   clientSiteAccessSchema,
   clientSiteSchema,
@@ -17,6 +18,7 @@ import { ApiZodBody, ApiZodQuery, createZodDto } from '../common/zod.js';
 import { ClientAdminService } from './client-admin.service.js';
 
 class AccountDto extends createZodDto(clientAccountSchema) {}
+class AccountQueryDto extends createZodDto(clientAccountQuerySchema) {}
 class InviteDto extends createZodDto(clientUserInviteSchema) {}
 class UserUpdateDto extends createZodDto(clientUserUpdateSchema) {}
 class SiteDto extends createZodDto(clientSiteSchema) {}
@@ -59,10 +61,17 @@ export class ClientAdminController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.CLIENTS_MANAGE)
-  @ApiZodQuery(ListQueryDto)
+  @ApiZodQuery(AccountQueryDto)
   @ApiOperation({ summary: 'List client accounts' })
-  list(@Query() query: ListQueryDto) {
+  list(@Query() query: AccountQueryDto) {
     return this.clients.listAccounts(query);
+  }
+
+  @Get('managers')
+  @RequirePermissions(PERMISSIONS.CLIENTS_MANAGE)
+  @ApiOperation({ summary: 'Active Client Managers who can be assigned client accounts' })
+  managers() {
+    return this.clients.listAssignableManagers();
   }
 
   @Get(':id')

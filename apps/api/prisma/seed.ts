@@ -130,6 +130,7 @@ const DEMO_USERS = [
   { email: 'editor@demo.asva.local', name: 'Demo Editor', role: 'EDITOR' },
   { email: 'sales@demo.asva.local', name: 'Demo Sales Manager', role: 'SALES_MANAGER' },
   { email: 'hr@demo.asva.local', name: 'Demo HR Manager', role: 'HR_MANAGER' },
+  { email: 'manager@demo.asva.local', name: 'Demo Client Manager', role: 'CLIENT_MANAGER' },
 ] as const;
 
 async function seedDemo() {

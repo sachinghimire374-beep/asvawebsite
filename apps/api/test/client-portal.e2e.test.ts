@@ -236,4 +236,64 @@ describe('Client portal', () => {
     const missing = await asOwner.get('/api/v1/client/sites/00000000-0000-0000-0000-000000000000').expect(404);
     expect(foreign.body.error.message).toBe(missing.body.error.message);
   });
+
+  // ---------------------------------------------------------------- client manager portal
+
+  it('enforces client manager assignment isolation on the server', async () => {
+    const managerAUser = await createUser(prisma, ['CLIENT_MANAGER']);
+    const managerBUser = await createUser(prisma, ['CLIENT_MANAGER']);
+    const managerA = await login(app, managerAUser.email);
+    const managerB = await login(app, managerBUser.email);
+
+    // Admin assigns the main test account to Manager A, and creates a second account assigned to Manager B
+    const acc = await prisma.clientAccount.findUniqueOrThrow({ where: { id: accountId } });
+    await admin
+      .patch(`/api/v1/admin/clients/${accountId}`)
+      .send({ name: acc.name, slug: acc.slug, status: 'ACTIVE', assignedManagerId: managerAUser.id })
+      .expect(200);
+
+    const bAccountRes = await admin
+      .post('/api/v1/admin/clients')
+      .send({
+        name: 'Beta Holdings',
+        slug: `beta-holdings-${Date.now()}`,
+        assignedManagerId: managerBUser.id,
+      })
+      .expect(201);
+    const bAccountId = bAccountRes.body.data.id as string;
+
+    // Manager A sees only their assigned client in list and dashboard
+    const listA = await managerA.agent.get('/api/v1/client-manager/clients').expect(200);
+    expect(listA.body.data.map((c: { id: string }) => c.id)).toEqual([accountId]);
+
+    const dashA = await managerA.agent.get('/api/v1/client-manager/dashboard').expect(200);
+    expect(dashA.body.data.summary.totalClients).toBe(1);
+
+    // Manager A can view and update their assigned client and log a note
+    await managerA.agent.get(`/api/v1/client-manager/clients/${accountId}`).expect(200);
+    await managerA
+      .patch(`/api/v1/client-manager/clients/${accountId}`)
+      .send({ contactPhone: '+9779801234567' })
+      .expect(200);
+    await managerA
+      .post(`/api/v1/client-manager/clients/${accountId}/notes`)
+      .send({ note: 'Checked in with client team.' })
+      .expect(201);
+
+    // Manager A is blocked (403) from viewing or modifying Manager B's client
+    await managerA.agent.get(`/api/v1/client-manager/clients/${bAccountId}`).expect(403);
+    await managerA.patch(`/api/v1/client-manager/clients/${bAccountId}`).send({ name: 'Nope' }).expect(403);
+    await managerA.post(`/api/v1/client-manager/clients/${bAccountId}/notes`).send({ note: 'Nope' }).expect(403);
+    await managerA.agent.get(`/api/v1/client-manager/activity?clientId=${bAccountId}`).expect(403);
+
+    // Manager B sees only Beta Holdings and is blocked from Manager A's client
+    const listB = await managerB.agent.get('/api/v1/client-manager/clients').expect(200);
+    expect(listB.body.data.map((c: { id: string }) => c.id)).toEqual([bAccountId]);
+    await managerB.agent.get(`/api/v1/client-manager/clients/${accountId}`).expect(403);
+
+    // Activity log for Manager A includes the note and update events on their assigned client
+    const activityA = await managerA.agent.get('/api/v1/client-manager/activity').expect(200);
+    expect(activityA.body.data.length).toBeGreaterThanOrEqual(2);
+    expect(activityA.body.data.every((e: { client: { id: string } | null }) => e.client?.id === accountId)).toBe(true);
+  });
 });

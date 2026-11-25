@@ -70,7 +70,10 @@ export const ADMIN_NAV: NavGroup[] = [
   },
   {
     label: 'Clients',
-    items: [{ label: 'Client accounts', href: '/admin/clients', icon: Building2, permissions: [P.CLIENTS_MANAGE, P.CLIENT_SITES_MANAGE] }],
+    items: [
+      { label: 'Client accounts', href: '/admin/clients', icon: Building2, permissions: [P.CLIENTS_MANAGE, P.CLIENT_SITES_MANAGE] },
+      { label: 'Client Manager portal', href: '/client-manager', icon: Briefcase, permissions: [P.ASSIGNED_CLIENTS_MANAGE] },
+    ],
   },
   {
     label: 'Careers',

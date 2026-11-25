@@ -20,6 +20,8 @@ export function slugify(input: string): string {
  */
 export const RESERVED_SLUGS = [
   'admin',
+  'client',
+  'client-manager',
   'api',
   'about',
   'services',

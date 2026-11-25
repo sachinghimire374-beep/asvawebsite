@@ -43,17 +43,22 @@ export const updateProfileSchema = z.object({
 });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
+const roleKeySchema = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().toUpperCase() : v),
+  z.enum(ROLE_KEYS),
+) as unknown as z.ZodEnum<{ [K in (typeof ROLE_KEYS)[number]]: K }>;
+
 export const createUserSchema = z.object({
   email: emailSchema,
   name: requiredText(100, 'Name'),
-  roles: z.array(z.enum(ROLE_KEYS)).min(1, 'Assign at least one role'),
+  roles: z.array(roleKeySchema).min(1, 'Assign at least one role'),
 });
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 
 export const updateUserSchema = z.object({
   name: requiredText(100, 'Name').optional(),
   isActive: z.boolean().optional(),
-  roles: z.array(z.enum(ROLE_KEYS)).min(1, 'Assign at least one role').optional(),
+  roles: z.array(roleKeySchema).min(1, 'Assign at least one role').optional(),
 });
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
 

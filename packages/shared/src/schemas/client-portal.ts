@@ -7,7 +7,14 @@ import {
 } from '../enums.js';
 import { ALL_CLIENT_CAPABILITIES, CLIENT_USER_ROLES } from '../client-portal.js';
 import { passwordSchema } from './auth.js';
-import { emailSchema, idSchema, optionalPhone, optionalText, requiredText, slugSchema } from './common.js';
+import { emailSchema, idSchema, listQuerySchema, optionalPhone, optionalText, requiredText, slugSchema } from './common.js';
+
+export const optionalIdSchema = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((v) => (v ? v : null))
+  .refine((v) => v === null || idSchema.safeParse(v).success, 'Invalid identifier');
 
 /*
  * Two types per schema, following the convention elsewhere in this package:
@@ -60,9 +67,60 @@ export const clientAccountSchema = z.object({
   contactPhone: optionalPhone,
   status: z.enum(CLIENT_ACCOUNT_STATUSES).default('ACTIVE'),
   notes: optionalText(2000),
+  assignedManagerId: optionalIdSchema,
 });
 export type ClientAccountInput = z.input<typeof clientAccountSchema>;
 export type ClientAccountValues = z.output<typeof clientAccountSchema>;
+
+export const clientAccountQuerySchema = listQuerySchema.extend({
+  status: z.enum(CLIENT_ACCOUNT_STATUSES).optional(),
+  assignedManagerId: z.union([idSchema, z.literal('unassigned')]).optional(),
+});
+export type ClientAccountQuery = z.output<typeof clientAccountQuerySchema>;
+
+/** Fields a Client Manager may update on their own assigned client accounts. */
+export const clientManagerAccountUpdateSchema = z.object({
+  name: requiredText(150, 'Client name').optional(),
+  contactEmail: z
+    .string()
+    .trim()
+    .nullable()
+    .transform((v) => (v ? v.toLowerCase() : null))
+    .refine((v) => v === null || emailSchema.safeParse(v).success, 'Enter a valid email address')
+    .optional(),
+  contactPhone: z
+    .string()
+    .trim()
+    .max(32)
+    .nullable()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || (/^\+?[0-9\s\-()]{7,24}$/.test(v) && v.replace(/\D/g, '').length >= 7), 'Enter a valid phone number including country code')
+    .optional(),
+  status: z.enum(CLIENT_ACCOUNT_STATUSES).optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(2000, 'Must be at most 2000 characters')
+    .nullable()
+    .transform((v) => (v ? v : null))
+    .optional(),
+});
+export type ClientManagerAccountUpdateInput = z.input<typeof clientManagerAccountUpdateSchema>;
+export type ClientManagerAccountUpdateValues = z.output<typeof clientManagerAccountUpdateSchema>;
+
+export const clientManagerNoteSchema = z.object({
+  note: requiredText(2000, 'Note'),
+});
+export type ClientManagerNoteInput = z.input<typeof clientManagerNoteSchema>;
+export type ClientManagerNoteValues = z.output<typeof clientManagerNoteSchema>;
+
+export const clientManagerActivityQuerySchema = listQuerySchema.extend({
+  clientId: idSchema.optional(),
+  type: z.enum(['all', 'audit', 'panel']).default('all'),
+  from: z.string().optional(),
+  to: z.string().optional(),
+});
+export type ClientManagerActivityQuery = z.output<typeof clientManagerActivityQuerySchema>;
 
 export const clientUserInviteSchema = z.object({
   email: emailSchema,
@@ -174,6 +232,8 @@ export const inquiryConversionSchema = z.object({
   ownerName: requiredText(100, 'Owner name'),
   /** Skip the invitation email, e.g. when ASVA will hand the link over in person. */
   skipInvitation: z.boolean().default(false),
+  /** Optional Client Manager assigned at conversion time. */
+  assignedManagerId: optionalIdSchema,
 });
 export type InquiryConversionInput = z.input<typeof inquiryConversionSchema>;
 export type InquiryConversionValues = z.output<typeof inquiryConversionSchema>;

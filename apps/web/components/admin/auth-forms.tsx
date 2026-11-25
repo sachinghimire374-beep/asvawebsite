@@ -6,18 +6,35 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { checkPasswordStrength, forgotPasswordSchema, loginSchema, resetPasswordSchema, type ForgotPasswordInput, type LoginInput, type ResetPasswordInput } from '@asva/shared';
+import {
+  checkPasswordStrength,
+  forgotPasswordSchema,
+  loginSchema,
+  PERMISSIONS,
+  resetPasswordSchema,
+  type AuthUser,
+  type ForgotPasswordInput,
+  type LoginInput,
+  type ResetPasswordInput,
+} from '@asva/shared';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/form-controls';
 import { Alert } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api/client';
 
 /** Only allow same-site relative redirects after login (prevents open redirects). */
-function safeNext(next: string | null): string {
-  return next && next.startsWith('/admin') && !next.startsWith('//') ? next : '/admin';
+function safeNext(next: string | null, user: AuthUser, portal: 'admin' | 'client-manager'): string {
+  if (next && (next.startsWith('/admin') || next.startsWith('/client-manager')) && !next.startsWith('//')) {
+    return next;
+  }
+  if (portal === 'client-manager') return '/client-manager';
+  const isManagerOnly =
+    user.permissions.includes(PERMISSIONS.ASSIGNED_CLIENTS_MANAGE) &&
+    !user.permissions.includes(PERMISSIONS.DASHBOARD_VIEW);
+  return isManagerOnly ? '/client-manager' : '/admin';
 }
 
-export function LoginForm() {
+export function LoginForm({ portal = 'admin' }: { portal?: 'admin' | 'client-manager' } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const queryClient = useQueryClient();
@@ -28,9 +45,9 @@ export function LoginForm() {
   const onSubmit = handleSubmit(async (values) => {
     setError(null);
     try {
-      const user = await api('/auth/login', { method: 'POST', body: values, noRefresh: true });
+      const user = await api<AuthUser>('/auth/login', { method: 'POST', body: values, noRefresh: true });
       queryClient.setQueryData(['me'], user);
-      router.replace(safeNext(params.get('next')));
+      router.replace(safeNext(params.get('next'), user, portal));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Unable to reach the server. Please try again.');
     }
@@ -38,8 +55,14 @@ export function LoginForm() {
 
   return (
     <>
-      <h1 className="text-center text-xl font-semibold">Sign in to the CMS</h1>
-      <p className="mt-1 text-center text-sm text-muted-foreground">Use your Asva Innovation Lab admin account.</p>
+      <h1 className="text-center text-xl font-semibold">
+        {portal === 'client-manager' ? 'Sign in to the Client Manager Portal' : 'Sign in to the CMS'}
+      </h1>
+      <p className="mt-1 text-center text-sm text-muted-foreground">
+        {portal === 'client-manager'
+          ? 'Manage the client accounts and websites assigned to you.'
+          : 'Use your Asva Innovation Lab admin account.'}
+      </p>
       <form onSubmit={onSubmit} noValidate className="mt-6 space-y-4">
         <Field id="login-email" label="Email" error={formState.errors.email?.message}>
           <Input type="email" autoComplete="username" autoFocus {...register('email')} />

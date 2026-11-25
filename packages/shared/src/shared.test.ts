@@ -3,7 +3,10 @@ import {
   canTransitionApplication,
   canTransitionLead,
   checkPasswordStrength,
+  clientAccountSchema,
+  clientManagerAccountUpdateSchema,
   contactSubmissionSchema,
+  createUserSchema,
   csvCell,
   DEFAULT_INTERVIEW_TIMEZONE,
   DEFAULT_ROLES,
@@ -57,6 +60,33 @@ describe('permissions', () => {
     expect(hasPermission(DEFAULT_ROLES.SALES_MANAGER.permissions, 'applications.read')).toBe(false);
     expect(hasPermission(DEFAULT_ROLES.HR_MANAGER.permissions, 'applications.resume')).toBe(true);
     expect(hasPermission(DEFAULT_ROLES.HR_MANAGER.permissions, 'settings.manage')).toBe(false);
+    expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'assigned-clients.manage')).toBe(true);
+    expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'clients.manage')).toBe(false);
+    expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'dashboard.view')).toBe(false);
+  });
+  it('normalises role keys (e.g. client_manager -> CLIENT_MANAGER) and validates manager schemas', () => {
+    const parsed = createUserSchema.safeParse({
+      email: 'manager@asva.com',
+      name: 'Client Manager',
+      roles: ['client_manager' as never],
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.roles).toEqual(['CLIENT_MANAGER']);
+
+    const account = clientAccountSchema.safeParse({
+      name: 'Acme Corp',
+      slug: 'acme-corp',
+      assignedManagerId: '',
+    });
+    expect(account.success).toBe(true);
+    expect(account.success && account.data.assignedManagerId).toBeNull();
+
+    const managerUpdate = clientManagerAccountUpdateSchema.safeParse({
+      name: 'Acme Corp Updated',
+      status: 'ACTIVE',
+      notes: 'Monthly review completed',
+    });
+    expect(managerUpdate.success).toBe(true);
   });
 });
 

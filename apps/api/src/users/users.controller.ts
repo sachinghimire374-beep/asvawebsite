@@ -10,7 +10,9 @@ import { UsersService } from './users.service.js';
 class ListQueryDto extends createZodDto(listQuerySchema) {}
 class CreateUserDto extends createZodDto(createUserSchema) {}
 class UpdateUserDto extends createZodDto(updateUserSchema) {}
-class AssignableQueryDto extends createZodDto(z.object({ permission: z.enum(['inquiries.update', 'applications.update']).default('inquiries.update') })) {}
+class AssignableQueryDto extends createZodDto(
+  z.object({ permission: z.enum(['inquiries.update', 'applications.update', 'assigned-clients.manage']).default('inquiries.update') }),
+) {}
 
 @ApiTags('Users')
 @Controller('admin/users')
