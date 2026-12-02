@@ -1,7 +1,7 @@
-import { BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
-import type { AuthUser } from '@asva/shared';
+import { PORTAL_LABELS, PORTAL_LOGIN_PATHS, portalFor, type AuthUser, type Portal } from '@asva/shared';
 import { ENV, type Env } from '../config/env.js';
 import { TokenPurpose } from '../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -48,7 +48,14 @@ export class AuthService {
 
   // ---------------------------------------------------------------- login / sessions
 
-  async login(email: string, password: string, meta: RequestMeta): Promise<{ user: AuthUser; tokens: IssuedTokens }> {
+  /**
+   * Signs a staff user in to one portal. `portal` is the form the credentials were submitted from,
+   * and an account may only use the portal its permissions belong to: an Admin CMS account is
+   * refused at the Client Manager sign-in and vice versa, so neither portal's session can ever be
+   * minted from the other's login page. An account with no portal permissions at all signs in and
+   * is then refused per endpoint, as before.
+   */
+  async login(email: string, password: string, meta: RequestMeta, portal: Portal = 'admin'): Promise<{ user: AuthUser; tokens: IssuedTokens }> {
     const user = await this.prisma.adminUser.findUnique({ where: { email } });
     const now = new Date();
 
@@ -73,9 +80,22 @@ export class AuthService {
       throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: GENERIC_LOGIN_ERROR });
     }
 
+    // Credentials are valid: before issuing a session, check the account belongs to the portal it
+    // signed in from. No session is created when it does not, so the wrong portal cannot be
+    // reached by signing in at the right one and changing the URL.
+    const authUser = await this.getAuthUser(user.id);
+    const theirs = portalFor(authUser.permissions);
+    if (theirs && theirs !== portal) {
+      await this.audit.log({ actor: user, action: 'auth.login.wrong_portal', targetType: 'AdminUser', targetId: user.id, metadata: { attempted: portal, belongsTo: theirs }, meta });
+      throw new ForbiddenException({
+        code: 'WRONG_PORTAL',
+        message: `This account belongs to the ${PORTAL_LABELS[theirs]}. Sign in at ${PORTAL_LOGIN_PATHS[theirs]} instead.`,
+      });
+    }
+
     await this.prisma.adminUser.update({ where: { id: user.id }, data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: now } });
     const tokens = await this.createSession(user.id, randomUUID(), meta);
-    await this.audit.log({ actor: user, action: 'auth.login.success', targetType: 'AdminUser', targetId: user.id, meta });
+    await this.audit.log({ actor: user, action: 'auth.login.success', targetType: 'AdminUser', targetId: user.id, metadata: { portal }, meta });
     return { user: await this.getAuthUser(user.id), tokens };
   }
 

@@ -9,45 +9,46 @@ import { useForm } from 'react-hook-form';
 import {
   checkPasswordStrength,
   forgotPasswordSchema,
-  loginSchema,
-  PERMISSIONS,
+  loginCredentialsSchema,
+  PORTAL_HOME_PATHS,
+  PORTAL_LOGIN_PATHS,
   resetPasswordSchema,
-  type AuthUser,
   type ForgotPasswordInput,
-  type LoginInput,
+  type LoginCredentials,
+  type Portal,
   type ResetPasswordInput,
+  type AuthUser,
 } from '@asva/shared';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/form-controls';
 import { Alert } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api/client';
 
-/** Only allow same-site relative redirects after login (prevents open redirects). */
-function safeNext(next: string | null, user: AuthUser, portal: 'admin' | 'client-manager'): string {
-  if (next && (next.startsWith('/admin') || next.startsWith('/client-manager')) && !next.startsWith('//')) {
-    return next;
-  }
-  if (portal === 'client-manager') return '/client-manager';
-  const isManagerOnly =
-    user.permissions.includes(PERMISSIONS.ASSIGNED_CLIENTS_MANAGE) &&
-    !user.permissions.includes(PERMISSIONS.DASHBOARD_VIEW);
-  return isManagerOnly ? '/client-manager' : '/admin';
+/**
+ * Only allow same-site relative redirects after login, and only inside the portal just signed in
+ * to: the API refuses a cross-portal session, so a `next` pointing at the other portal is never
+ * reachable and would strand the user on a denied page.
+ */
+function safeNext(next: string | null, portal: Portal): string {
+  const home = PORTAL_HOME_PATHS[portal];
+  if (next && next.startsWith(home) && !next.startsWith('//')) return next;
+  return home;
 }
 
-export function LoginForm({ portal = 'admin' }: { portal?: 'admin' | 'client-manager' } = {}) {
+export function LoginForm({ portal = 'admin' }: { portal?: Portal } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const form = useForm<LoginInput>({ resolver: zodResolver(loginSchema), defaultValues: { email: '', password: '' } });
+  const form = useForm<LoginCredentials>({ resolver: zodResolver(loginCredentialsSchema), defaultValues: { email: '', password: '' } });
   const { register, handleSubmit, formState } = form;
 
   const onSubmit = handleSubmit(async (values) => {
     setError(null);
     try {
-      const user = await api<AuthUser>('/auth/login', { method: 'POST', body: values, noRefresh: true });
-      queryClient.setQueryData(['me'], user);
-      router.replace(safeNext(params.get('next'), user, portal));
+      const user = await api<AuthUser>('/auth/login', { method: 'POST', body: { ...values, portal }, noRefresh: true });
+      queryClient.setQueryData([portal === 'client-manager' ? 'client-manager-me' : 'me'], user);
+      router.replace(safeNext(params.get('next'), portal));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Unable to reach the server. Please try again.');
     }
@@ -75,7 +76,10 @@ export function LoginForm({ portal = 'admin' }: { portal?: 'admin' | 'client-man
           Sign in
         </Button>
         <p className="text-center text-sm">
-          <Link href="/admin/forgot-password" className="text-primary hover:underline">
+          <Link
+            href={portal === 'client-manager' ? '/client-manager/forgot-password' : '/admin/forgot-password'}
+            className="text-primary hover:underline"
+          >
             Forgot your password?
           </Link>
         </p>
@@ -84,7 +88,7 @@ export function LoginForm({ portal = 'admin' }: { portal?: 'admin' | 'client-man
   );
 }
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ portal = 'admin' }: { portal?: Portal } = {}) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const form = useForm<ForgotPasswordInput>({ resolver: zodResolver(forgotPasswordSchema), defaultValues: { email: '' } });
@@ -117,7 +121,7 @@ export function ForgotPasswordForm() {
         </form>
       )}
       <p className="mt-6 text-center text-sm">
-        <Link href="/admin/login" className="text-primary hover:underline">
+        <Link href={PORTAL_LOGIN_PATHS[portal]} className="text-primary hover:underline">
           Back to sign in
         </Link>
       </p>
@@ -125,7 +129,7 @@ export function ForgotPasswordForm() {
   );
 }
 
-export function SetPasswordForm({ mode }: { mode: 'reset' | 'invite' }) {
+export function SetPasswordForm({ mode, portal = 'admin' }: { mode: 'reset' | 'invite'; portal?: Portal }) {
   const params = useSearchParams();
   const token = params.get('token') ?? '';
   const [done, setDone] = useState<string | null>(null);
@@ -153,7 +157,7 @@ export function SetPasswordForm({ mode }: { mode: 'reset' | 'invite' }) {
         <div className="mt-6 space-y-4">
           <Alert variant="success">{done}</Alert>
           <Button asChild className="w-full">
-            <Link href="/admin/login">Sign in</Link>
+            <Link href={PORTAL_LOGIN_PATHS[portal]}>Sign in</Link>
           </Button>
         </div>
       ) : (

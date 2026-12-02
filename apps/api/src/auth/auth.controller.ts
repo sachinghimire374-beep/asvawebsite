@@ -52,9 +52,9 @@ export class AuthController {
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiZodBody(LoginDto)
-  @ApiOperation({ summary: 'Sign in; sets HttpOnly access/refresh cookies and a CSRF cookie' })
+  @ApiOperation({ summary: 'Sign in to one staff portal; sets HttpOnly access/refresh cookies and a CSRF cookie' })
   async login(@Body() body: LoginDto, @Req() req: AppRequest, @Res({ passthrough: true }) res: Response) {
-    const { user, tokens } = await this.auth.login(body.email, body.password, requestMeta(req));
+    const { user, tokens } = await this.auth.login(body.email, body.password, requestMeta(req), body.portal);
     setAuthCookies(res, this.env, tokens);
     return user;
   }

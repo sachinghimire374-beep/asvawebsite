@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type AuthUser } from '@asva/shared';
+import { ALL_PERMISSIONS, DEFAULT_SETTINGS, type AuthUser } from '@asva/shared';
 import { Logo } from '@/components/brand/logo';
 import { AuthGate, RequirePermission } from '@/components/admin/auth';
+import { ClientManagerAuthGate } from '@/components/client-manager/auth';
 import { DataTable, StatusBadge } from '@/components/admin/ui';
 import { ServiceFeature, ServiceRow } from '@/components/site/cards';
 import { MobileNav, NavLink } from '@/components/site/header-client';
@@ -130,5 +131,46 @@ describe('Admin UI', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent(/loading admin/i);
     expect(screen.queryByText('Content')).not.toBeInTheDocument();
+  });
+});
+
+describe('Client Manager access', () => {
+  it('rechecks stale cached permissions before restricting portal access', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const staleUser = {
+      id: '1',
+      email: 'manager@example.com',
+      name: 'Client Manager',
+      roles: [],
+      permissions: [],
+      lastLoginAt: null,
+    };
+    client.setQueryData(['me'], staleUser);
+    client.setQueryData(['client-manager-me'], staleUser);
+    mockMe({ permissions: ['assigned-clients.manage'] });
+
+    render(
+      <QueryClientProvider client={client}>
+        <ClientManagerAuthGate>
+          <p>Manager portal</p>
+        </ClientManagerAuthGate>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Manager portal')).toBeInTheDocument();
+    expect(screen.queryByText(/Access restricted to Client Managers/i)).not.toBeInTheDocument();
+  });
+
+  it('refuses an Asva website admin account, Administrator included', async () => {
+    // The portals are separate accounts: admin permissions do not open the Client Manager portal.
+    mockMe({ permissions: ALL_PERMISSIONS.filter((p) => p !== 'assigned-clients.manage') });
+    withQuery(
+      <ClientManagerAuthGate>
+        <p>Manager portal</p>
+      </ClientManagerAuthGate>,
+    );
+    expect(await screen.findByText(/Access restricted to Client Managers/i)).toBeInTheDocument();
+    expect(screen.getByText(/separate portal/i)).toBeInTheDocument();
+    expect(screen.queryByText('Manager portal')).not.toBeInTheDocument();
   });
 });

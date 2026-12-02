@@ -81,3 +81,4 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
   };
   return <ClientAuthContext.Provider value={value}>{children}</ClientAuthContext.Provider>;
 }
+ 

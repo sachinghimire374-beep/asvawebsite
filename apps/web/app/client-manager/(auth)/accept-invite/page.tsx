@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Accept invitation' };
 export default function ClientManagerAcceptInvitePage() {
   return (
     <Suspense>
-      <SetPasswordForm mode="invite" />
+      <SetPasswordForm mode="invite" portal="client-manager" />
     </Suspense>
   );
 }

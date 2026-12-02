@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import argon2 from 'argon2';
 import request from 'supertest';
-import type { RoleKey } from '@asva/shared';
+import type { Portal, RoleKey } from '@asva/shared';
 import { createApp } from '../src/app.factory.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
@@ -49,9 +49,13 @@ export interface Session {
   del: (url: string) => request.Test;
 }
 
-export async function login(app: INestApplication, email: string, password = PASSWORD): Promise<Session> {
+/**
+ * Signs in to a staff portal. `portal` must match the portal the account belongs to — the API
+ * refuses a cross-portal sign-in — so Client Manager accounts pass `'client-manager'`.
+ */
+export async function login(app: INestApplication, email: string, password = PASSWORD, portal: Portal = 'admin'): Promise<Session> {
   const agent = request.agent(app.getHttpServer());
-  const res = await agent.post('/api/v1/auth/login').set('Origin', ORIGIN).send({ email, password }).expect(200);
+  const res = await agent.post('/api/v1/auth/login').set('Origin', ORIGIN).send({ email, password, portal }).expect(200);
   const csrf = cookieValue(res.headers['set-cookie'], 'asva_csrf')!;
   return {
     agent,

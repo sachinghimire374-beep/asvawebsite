@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Reset password' };
 export default function ClientManagerResetPasswordPage() {
   return (
     <Suspense>
-      <SetPasswordForm mode="reset" />
+      <SetPasswordForm mode="reset" portal="client-manager" />
     </Suspense>
   );
 }

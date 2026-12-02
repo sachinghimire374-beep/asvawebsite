@@ -5,7 +5,7 @@ import { Loader2, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect } from 'react';
-import { hasPermission, PERMISSIONS, type AuthUser, type PermissionKey } from '@asva/shared';
+import { canUsePortal, hasPermission, isAdminPortalAccount, type AuthUser, type PermissionKey } from '@asva/shared';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api/client';
 
@@ -25,17 +25,21 @@ export function useClientManagerAuth(): ClientManagerAuthContextValue {
 
 /**
  * Loads the signed-in staff user for the Client Manager portal.
- * Redirects unauthenticated visitors to `/client-manager/login` and blocks users who do not hold
- * the `assigned-clients.manage` permission.
+ *
+ * This portal is for Client Managers only: it exists so a client's own website can be managed
+ * from the Asva website by the manager assigned to it. Admin CMS accounts — Administrators
+ * included — are not Client Managers and are refused here, just as Client Managers are refused in
+ * the Admin CMS. The API enforces the same split at sign-in and on every endpoint.
  */
 export function ClientManagerAuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const { data: user, error, isLoading } = useQuery({
-    queryKey: ['me'],
+  const { data: user, error, isLoading, isFetching } = useQuery({
+    queryKey: ['client-manager-me'],
     queryFn: () => api<AuthUser>('/auth/me'),
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const toLogin = useCallback(() => {
@@ -59,7 +63,7 @@ export function ClientManagerAuthGate({ children }: { children: React.ReactNode 
     router.replace('/client-manager/login');
   }, [queryClient, router]);
 
-  if (isLoading || (error instanceof ApiError && error.status === 401)) {
+  if (isLoading || isFetching || (error instanceof ApiError && error.status === 401)) {
     return (
       <div className="grid min-h-dvh place-items-center bg-surface" role="status">
         <Loader2 className="size-6 animate-spin text-brand" aria-hidden />
@@ -82,17 +86,20 @@ export function ClientManagerAuthGate({ children }: { children: React.ReactNode 
     );
   }
 
-  if (!hasPermission(user.permissions, PERMISSIONS.ASSIGNED_CLIENTS_MANAGE)) {
+  if (!canUsePortal(user.permissions, 'client-manager')) {
+    const isAdminAccount = isAdminPortalAccount(user.permissions);
     return (
       <div className="grid min-h-dvh place-items-center bg-surface p-6 text-center">
         <div className="max-w-md rounded-xl border bg-white p-8">
           <ShieldAlert className="mx-auto size-8 text-destructive" aria-hidden />
           <p className="mt-3 font-semibold">Access restricted to Client Managers</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your account ({user.email}) does not have the Client Manager role. Ask an administrator to assign the role if you need access.
+            {isAdminAccount
+              ? `Your account (${user.email}) is an Asva website admin account. The Client Manager portal is a separate portal with its own accounts, so admin accounts cannot be used here.`
+              : `Your account (${user.email}) does not have the Client Manager role. Ask an administrator to assign the role if you need access.`}
           </p>
           <div className="mt-5 flex justify-center gap-2">
-            {hasPermission(user.permissions, PERMISSIONS.DASHBOARD_VIEW) && (
+            {isAdminAccount && (
               <Button asChild variant="outline" size="sm">
                 <Link href="/admin">Go to Admin CMS</Link>
               </Button>

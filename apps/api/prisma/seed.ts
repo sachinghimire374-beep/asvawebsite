@@ -15,7 +15,18 @@ import { randomBytes } from 'node:crypto';
 import { config } from 'dotenv';
 import { PrismaPg } from '@prisma/adapter-pg';
 import argon2 from 'argon2';
-import { DEFAULT_ROLES, DEFAULT_SETTINGS, LABELS, PERMISSION_DESCRIPTIONS, PRIVATE_SETTINGS_GROUPS, ROLE_KEYS, SETTINGS_GROUPS, type PermissionKey } from '@asva/shared';
+import {
+  ADMIN_PORTAL_PERMISSIONS,
+  CLIENT_MANAGER_PORTAL_PERMISSIONS,
+  DEFAULT_ROLES,
+  DEFAULT_SETTINGS,
+  LABELS,
+  PERMISSION_DESCRIPTIONS,
+  PRIVATE_SETTINGS_GROUPS,
+  ROLE_KEYS,
+  SETTINGS_GROUPS,
+  type PermissionKey,
+} from '@asva/shared';
 import { ContentStatus, JobStatus, PrismaClient, type NavigationMenuKey, type Prisma, type TechnologyCategory } from '../src/generated/prisma/client.js';
 import { DEFAULT_NAVIGATION, LEGAL_PAGES, SUGGESTED_FAQS, SUGGESTED_SERVICES, SUGGESTED_TECHNOLOGIES, serviceDescription } from './seed-content.js';
 
@@ -51,7 +62,28 @@ async function seedPermissionsAndRoles() {
       skipDuplicates: true,
     });
   }
+  await enforcePortalSeparation();
   log(`${permissions.length} permissions, ${ROLE_KEYS.length} roles`);
+}
+
+/**
+ * The Admin CMS and the Client Manager portal are separate accounts: no role may open both.
+ * Databases seeded before that rule gave Administrator every permission, Client Manager portal
+ * access included, so this sync strips the Client Manager permissions off any role that also
+ * carries Admin CMS permissions. It only ever removes the overlap, never anything else.
+ */
+async function enforcePortalSeparation() {
+  const roles = await prisma.role.findMany({ include: { permissions: { include: { permission: true } } } });
+  for (const role of roles) {
+    const keys = role.permissions.map((rp) => rp.permission.key);
+    const managerKeys = keys.filter((k) => (CLIENT_MANAGER_PORTAL_PERMISSIONS as string[]).includes(k));
+    const hasAdminKeys = keys.some((k) => (ADMIN_PORTAL_PERMISSIONS as string[]).includes(k));
+    if (!managerKeys.length || !hasAdminKeys) continue;
+    const { count } = await prisma.rolePermission.deleteMany({
+      where: { roleId: role.id, permission: { key: { in: managerKeys } } },
+    });
+    if (count) log(`${role.key}: removed Client Manager portal access (${managerKeys.join(', ')}) — portals are separate`);
+  }
 }
 
 async function seedSettings() {

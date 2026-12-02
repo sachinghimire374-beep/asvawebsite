@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADMIN_PORTAL_PERMISSIONS,
   canTransitionApplication,
   canTransitionLead,
+  canUsePortal,
   checkPasswordStrength,
   clientAccountSchema,
   clientManagerAccountUpdateSchema,
@@ -14,9 +16,12 @@ import {
   hasPermission,
   interviewScheduleSchema,
   isPubliclyVisible,
+  isAdminPortalAccount,
+  isClientManagerAccount,
   isValidTimeZone,
   isReservedSlug,
   isSafeHref,
+  portalFor,
   projectInquirySchema,
   resolvePublication,
   SETTINGS_SCHEMAS,
@@ -63,6 +68,27 @@ describe('permissions', () => {
     expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'assigned-clients.manage')).toBe(true);
     expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'clients.manage')).toBe(false);
     expect(hasPermission(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'dashboard.view')).toBe(false);
+  });
+  it('keeps the Admin CMS and the Client Manager portal mutually exclusive', () => {
+    // Administrators run the Asva website; the Client Manager portal is a separate account so that
+    // a client's own website is managed only by the manager assigned to it.
+    expect(hasPermission(DEFAULT_ROLES.ADMINISTRATOR.permissions, 'assigned-clients.manage')).toBe(false);
+    expect(ADMIN_PORTAL_PERMISSIONS).not.toContain('assigned-clients.manage');
+
+    expect(portalFor(DEFAULT_ROLES.ADMINISTRATOR.permissions)).toBe('admin');
+    expect(portalFor(DEFAULT_ROLES.CLIENT_MANAGER.permissions)).toBe('client-manager');
+    expect(portalFor([])).toBeNull();
+
+    expect(canUsePortal(DEFAULT_ROLES.ADMINISTRATOR.permissions, 'client-manager')).toBe(false);
+    expect(canUsePortal(DEFAULT_ROLES.CLIENT_MANAGER.permissions, 'admin')).toBe(false);
+    for (const role of ['EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS'] as const) {
+      expect(canUsePortal(DEFAULT_ROLES[role].permissions, 'client-manager')).toBe(false);
+    }
+
+    // A client manager who is also handed an admin permission would belong to both portals: the
+    // API refuses that combination when roles or users are edited.
+    expect(isAdminPortalAccount(['assigned-clients.manage', 'dashboard.view'])).toBe(true);
+    expect(isClientManagerAccount(['assigned-clients.manage', 'dashboard.view'])).toBe(true);
   });
   it('normalises role keys (e.g. client_manager -> CLIENT_MANAGER) and validates manager schemas', () => {
     const parsed = createUserSchema.safeParse({

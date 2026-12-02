@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { CreateUserInput, ListQuery, UpdateUserInput } from '@asva/shared';
+import { isAdminPortalAccount, isClientManagerAccount, type CreateUserInput, type ListQuery, type RoleKey, type UpdateUserInput } from '@asva/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { paginate, pageArgs, searchFilter } from '../common/http.js';
@@ -66,8 +66,8 @@ export class UsersService {
   async create(input: CreateUserInput, actor: Principal, meta: RequestMeta) {
     const existing = await this.prisma.adminUser.findUnique({ where: { email: input.email } });
     if (existing) throw new ConflictException({ code: 'CONFLICT', message: 'A user with this email already exists.' });
-    const roles = await this.prisma.role.findMany({ where: { key: { in: input.roles } } });
     const user = await this.prisma.$transaction(async (tx) => {
+      const roles = await this.resolveRoles(tx, input.roles);
       const created = await tx.adminUser.create({
         data: { email: input.email, name: input.name, roles: { create: roles.map((r) => ({ roleId: r.id })) } },
       });
@@ -97,13 +97,14 @@ export class UsersService {
         ((input.roles && !input.roles.includes('ADMINISTRATOR')) || input.isActive === false);
       if (losesAdmin) await this.assertAnotherActiveAdmin(tx, id);
 
+      const roles = input.roles ? await this.resolveRoles(tx, input.roles) : undefined;
       await tx.adminUser.update({ where: { id }, data: { name: input.name, isActive: input.isActive } });
-      if (input.roles) {
-        const roles = await tx.role.findMany({ where: { key: { in: input.roles } } });
+      if (roles) {
         await tx.userRole.deleteMany({ where: { userId: id } });
         await tx.userRole.createMany({ data: roles.map((r) => ({ userId: id, roleId: r.id })) });
-        if (JSON.stringify([...currentRoles].sort()) !== JSON.stringify([...input.roles].sort())) {
-          await this.audit.log({ actor, action: 'user.roles.changed', targetType: 'AdminUser', targetId: id, metadata: { from: currentRoles, to: input.roles }, meta }, tx);
+        const nextRoles = roles.map((role) => role.key);
+        if (JSON.stringify([...currentRoles].sort()) !== JSON.stringify([...nextRoles].sort())) {
+          await this.audit.log({ actor, action: 'user.roles.changed', targetType: 'AdminUser', targetId: id, metadata: { from: currentRoles, to: nextRoles }, meta }, tx);
         }
       }
       if (input.isActive === false && user.isActive) {
@@ -143,5 +144,33 @@ export class UsersService {
       where: { id: { not: excludingId }, isActive: true, roles: { some: { role: { key: 'ADMINISTRATOR' } } } },
     });
     if (others === 0) throw new BadRequestException({ code: 'LAST_ADMIN', message: 'At least one active Administrator must remain.' });
+  }
+
+  private async resolveRoles(db: Pick<Tx, 'role'>, keys: RoleKey[]) {
+    const requestedKeys = [...new Set(keys)];
+    const roles = await db.role.findMany({
+      where: { key: { in: requestedKeys } },
+      include: { permissions: { include: { permission: { select: { key: true } } } } },
+    });
+    if (roles.length !== requestedKeys.length) {
+      const foundKeys = new Set(roles.map((role) => role.key));
+      const missingKeys = requestedKeys.filter((key) => !foundKeys.has(key));
+      throw new BadRequestException({
+        code: 'ROLE_NOT_CONFIGURED',
+        message: 'One or more selected roles are not configured. Sync roles and permissions, then try again.',
+        details: missingKeys.map((key) => ({ path: 'roles', message: `${key} role is not configured.` })),
+      });
+    }
+    // One account belongs to one portal. Granting the Client Manager role alongside any Admin CMS
+    // role would hand that user both, which is exactly the separation these portals exist for.
+    const granted = roles.flatMap((role) => role.permissions.map((rp) => rp.permission.key));
+    if (isClientManagerAccount(granted) && isAdminPortalAccount(granted)) {
+      throw new BadRequestException({
+        code: 'PORTAL_CONFLICT',
+        message: 'A user cannot hold the Client Manager role together with an Admin CMS role. Create a separate account for Client Manager access.',
+        details: [{ path: 'roles', message: 'Client Manager access must be the account’s only role.' }],
+      });
+    }
+    return roles;
   }
 }

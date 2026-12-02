@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect } from 'react';
-import { hasPermission, PERMISSIONS, type AuthUser, type PermissionKey } from '@asva/shared';
+import { canUsePortal, hasPermission, type AuthUser, type PermissionKey } from '@asva/shared';
 import { api, ApiError } from '@/lib/api/client';
 
 interface AuthContextValue {
@@ -22,7 +22,13 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-/** Loads the signed-in user; redirects to login when the session is missing or expired. */
+/**
+ * Loads the signed-in user for the Admin CMS; redirects to login when the session is missing or
+ * expired.
+ *
+ * The Admin CMS and the Client Manager portal are separate portals with separate accounts, so a
+ * Client Manager session that lands here is sent to its own portal rather than shown the CMS.
+ */
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -40,12 +46,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [error, toLogin]);
 
   useEffect(() => {
-    if (
-      user &&
-      pathname.startsWith('/admin') &&
-      user.permissions.includes(PERMISSIONS.ASSIGNED_CLIENTS_MANAGE) &&
-      !user.permissions.includes(PERMISSIONS.DASHBOARD_VIEW)
-    ) {
+    if (user && pathname.startsWith('/admin') && canUsePortal(user.permissions, 'client-manager')) {
       router.replace('/client-manager');
     }
   }, [pathname, router, user]);

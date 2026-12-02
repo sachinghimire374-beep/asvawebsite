@@ -33,7 +33,9 @@ const ADMIN = {
   email: 'admin@asva.com',
   sessionId: 'sess-admin',
   roles: [{ key: 'ADMINISTRATOR', name: 'Administrator' }],
-  permissions: ['clients.manage', 'client-sites.manage', 'assigned-clients.manage'],
+  // An Admin CMS account onboards clients and assigns a manager, but never holds
+  // `assigned-clients.manage`: the Client Manager portal is a separate account.
+  permissions: ['clients.manage', 'client-sites.manage'],
 };
 
 const META = { ip: '127.0.0.1', userAgent: 'vitest' };
@@ -416,12 +418,13 @@ describe('PermissionsGuard — role access matrix for Client Manager vs Admin co
   }
 
   it.each(['dashboard', 'listClients', 'getClient', 'updateClient', 'addNote', 'updateSite', 'activity'])(
-    'allows CLIENT_MANAGER and ADMINISTRATOR on ClientManagerController.%s and blocks other roles',
+    'allows only CLIENT_MANAGER on ClientManagerController.%s — Administrators included in the denials',
     (method) => {
       expect(guard.canActivate(ctxFor(ClientManagerController, method, 'CLIENT_MANAGER'))).toBe(true);
-      expect(guard.canActivate(ctxFor(ClientManagerController, method, 'ADMINISTRATOR'))).toBe(true);
 
-      for (const deniedRole of ['EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS'] as RoleKey[]) {
+      // The two portals are separate accounts: an Admin CMS role, Administrator included, has no
+      // access to the Client Manager portal's endpoints.
+      for (const deniedRole of ['ADMINISTRATOR', 'EDITOR', 'SALES_MANAGER', 'HR_MANAGER', 'CLIENT_SUCCESS'] as RoleKey[]) {
         expect(() => guard.canActivate(ctxFor(ClientManagerController, method, deniedRole))).toThrow(
           ForbiddenException,
         );

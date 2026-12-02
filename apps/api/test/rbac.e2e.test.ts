@@ -2,7 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
-import { bootstrap, createUser, login, type Session } from './helpers.js';
+import { ALL_PERMISSIONS } from '@asva/shared';
+import { bootstrap, createUser, login, ORIGIN, PASSWORD, type Session } from './helpers.js';
 
 /** Server-side authorization: each role reaches only its own endpoints. */
 describe('Role-based access control', () => {
@@ -20,7 +21,10 @@ describe('Role-based access control', () => {
       manager: await createUser(prisma, ['CLIENT_MANAGER']),
       none: await createUser(prisma, []),
     };
-    for (const [k, u] of Object.entries(users)) s[k as keyof typeof s] = await login(app, u.email);
+    for (const [k, u] of Object.entries(users)) {
+      // Client Managers sign in at their own portal; the API refuses them at the Admin CMS login.
+      s[k as keyof typeof s] = await login(app, u.email, PASSWORD, k === 'manager' ? 'client-manager' : 'admin');
+    }
   });
   afterAll(async () => app.close());
 
@@ -52,7 +56,8 @@ describe('Role-based access control', () => {
     ['/api/v1/admin/dashboard', 'none', 403],
     ['/api/v1/admin/dashboard', 'manager', 403],
     ['/api/v1/client-manager/dashboard', 'manager', 200],
-    ['/api/v1/client-manager/dashboard', 'admin', 200],
+    // Separate portals, separate accounts: an Administrator has no Client Manager access.
+    ['/api/v1/client-manager/dashboard', 'admin', 403],
     ['/api/v1/client-manager/dashboard', 'editor', 403],
     ['/api/v1/client-manager/dashboard', 'sales', 403],
     ['/api/v1/client-manager/dashboard', 'hr', 403],
@@ -103,6 +108,55 @@ describe('Role-based access control', () => {
     await s.admin.patch(`/api/v1/admin/roles/${editorRole.id}`).send({ permissions: original }).expect(200);
     await s.editor.agent.get('/api/v1/admin/inquiries').expect(403);
     expect(await prisma.auditLog.count({ where: { action: 'role.permissions.changed' } })).toBeGreaterThanOrEqual(2);
+  });
+
+  // ------------------------------------------------- Admin CMS vs Client Manager portal separation
+
+  it('refuses a cross-portal sign-in in both directions', async () => {
+    const adminUser = await createUser(prisma, ['ADMINISTRATOR']);
+    const managerUser = await createUser(prisma, ['CLIENT_MANAGER']);
+
+    const adminAtManagerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .set('Origin', ORIGIN)
+      .send({ email: adminUser.email, password: PASSWORD, portal: 'client-manager' })
+      .expect(403);
+    expect(adminAtManagerLogin.body.error.code).toBe('WRONG_PORTAL');
+    expect(adminAtManagerLogin.headers['set-cookie']).toBeUndefined();
+
+    const managerAtAdminLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .set('Origin', ORIGIN)
+      .send({ email: managerUser.email, password: PASSWORD, portal: 'admin' })
+      .expect(403);
+    expect(managerAtAdminLogin.body.error.code).toBe('WRONG_PORTAL');
+    expect(managerAtAdminLogin.headers['set-cookie']).toBeUndefined();
+
+    // Each still signs in at its own portal.
+    await login(app, adminUser.email, PASSWORD, 'admin');
+    await login(app, managerUser.email, PASSWORD, 'client-manager');
+  });
+
+  it('refuses to put Client Manager access and Admin CMS permissions on one role or one user', async () => {
+    const managerRole = await prisma.role.findUniqueOrThrow({ where: { key: 'CLIENT_MANAGER' } });
+    const mixedRole = await s.admin
+      .patch(`/api/v1/admin/roles/${managerRole.id}`)
+      .send({ permissions: ['assigned-clients.manage', 'dashboard.view'] })
+      .expect(400);
+    expect(mixedRole.body.error.code).toBe('PORTAL_CONFLICT');
+
+    const adminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'ADMINISTRATOR' } });
+    const adminGrab = await s.admin
+      .patch(`/api/v1/admin/roles/${adminRole.id}`)
+      .send({ permissions: [...ALL_PERMISSIONS] })
+      .expect(400);
+    expect(adminGrab.body.error.code).toBe('PORTAL_CONFLICT');
+
+    const mixedUser = await s.admin
+      .post('/api/v1/admin/users')
+      .send({ email: `mixed-${Date.now()}@test.local`, name: 'Mixed Portals', roles: ['CLIENT_MANAGER', 'EDITOR'] })
+      .expect(400);
+    expect(mixedUser.body.error.code).toBe('PORTAL_CONFLICT');
   });
 
   it('never exposes private settings publicly', async () => {

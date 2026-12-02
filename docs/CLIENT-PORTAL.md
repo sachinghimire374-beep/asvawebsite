@@ -12,6 +12,40 @@ presented to a client route, nor the other way round.
 - Server code: `apps/api/src/client-portal/`
 - Authorization model: `packages/shared/src/client-portal.ts`
 
+## 0. Three portals, three kinds of account
+
+| Portal | Path | Who signs in | What it is for |
+| --- | --- | --- | --- |
+| Admin CMS | `/admin` | ASVA staff (`AdminUser`) | Running the ASVA website: pages, services, inquiries, contact submissions, newsletter, careers, settings — and onboarding client accounts. |
+| Client Manager portal | `/client-manager` | ASVA client managers (`AdminUser`) | Managing the client accounts and websites **assigned to that manager**, from the ASVA website itself. |
+| Client portal | `/client` | the client (`ClientUser`) | Reaching the hosting panel for their own website. |
+
+The client portal is a separate identity system (its own table, cookies and guards), as described
+below. The Admin CMS and the Client Manager portal share the `AdminUser` table, but they are
+**separate accounts, not two views of one account**:
+
+- An Admin CMS account — Administrator included — cannot sign in at `/client-manager/login` and
+  cannot call `/api/v1/client-manager/*`.
+- A Client Manager account cannot sign in at `/admin/login` and cannot call the admin endpoints.
+
+This is enforced in four places, all keyed off the single `assigned-clients.manage` permission
+(`portalFor()` / `canUsePortal()` in `packages/shared/src/permissions.ts`):
+
+1. **Role defaults** — `ADMINISTRATOR` is granted `ADMIN_PORTAL_PERMISSIONS`, which deliberately
+   excludes `assigned-clients.manage`. `CLIENT_MANAGER` holds that permission and nothing else.
+2. **Login** — `POST /api/v1/auth/login` takes a `portal` field (`admin` | `client-manager`) and
+   returns `403 WRONG_PORTAL`, with no session cookie, when the account belongs to the other one.
+3. **Endpoints** — `ClientManagerController` requires `assigned-clients.manage`; every admin
+   controller requires an Admin CMS permission. Neither account satisfies the other's guard.
+4. **Role and user editing** — a role may not mix `assigned-clients.manage` with Admin CMS
+   permissions, and a user may not hold the Client Manager role alongside an admin role
+   (`400 PORTAL_CONFLICT`). `npm run db:sync-permissions` strips the overlap from databases
+   seeded before this rule.
+
+An administrator still creates client accounts and assigns each one a manager, in
+`/admin/clients` — that is Admin CMS work (`clients.manage`). What an administrator cannot do is
+use the Client Manager portal; that needs a separate Client Manager account.
+
 ## 1. Who sees what
 
 A client's effective capabilities are the **intersection** of two things:

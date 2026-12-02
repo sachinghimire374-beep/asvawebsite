@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLE_KEYS } from '../permissions.js';
+import { PORTALS, ROLE_KEYS } from '../permissions.js';
 import { checkPasswordStrength } from '../utils.js';
 import { emailSchema, idSchema, optionalText, requiredText } from './common.js';
 
@@ -10,9 +10,20 @@ export const passwordSchema = z
     for (const message of checkPasswordStrength(value)) ctx.addIssue({ code: 'custom', message });
   });
 
-export const loginSchema = z.object({
+/** What the sign-in form itself collects. */
+export const loginCredentialsSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required').max(128),
+});
+export type LoginCredentials = z.infer<typeof loginCredentialsSchema>;
+
+export const loginSchema = loginCredentialsSchema.extend({
+  /**
+   * Which staff portal the credentials were submitted from. The API refuses the sign-in when the
+   * account belongs to the other portal, so an Admin CMS account can never obtain a Client Manager
+   * session and vice versa.
+   */
+  portal: z.enum(PORTALS).default('admin'),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

@@ -91,7 +91,7 @@ Permissions are enforced by the API on every request (see `packages/shared/src/p
 | `E2E_BASE_URL=http://localhost:3000 npm run test:e2e` | Playwright end-to-end tests against a running stack seeded with `db:seed:demo` |
 | `npm run db:migrate` | Create a new migration during development (`prisma migrate dev`) |
 | `npm run db:migrate:deploy` | Apply migrations (deployments, CI) |
-| `npm run db:seed` / `db:seed:demo` / `db:sync-permissions` | Seed base data / demo data / sync new permission keys |
+| `npm run db:seed` / `db:seed:demo` / `db:sync-permissions` | Seed base data / demo data / sync roles and permissions |
 | `npm run admin:create` | Create the first administrator |
 | `npm run audit:deps` | Audit production dependencies for known vulnerabilities |
 

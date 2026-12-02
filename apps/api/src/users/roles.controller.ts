@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ALL_PERMISSIONS, PERMISSIONS, updateRolePermissionsSchema } from '@asva/shared';
+import { ADMIN_PORTAL_PERMISSIONS, ALL_PERMISSIONS, CLIENT_MANAGER_PORTAL_PERMISSIONS, PERMISSIONS, updateRolePermissionsSchema } from '@asva/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { CurrentUser, RequirePermissions } from '../common/decorators.js';
 import { requestMeta, type AppRequest, type Principal } from '../common/types.js';
@@ -56,6 +56,17 @@ export class RolesController {
     if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: `Unknown permissions: ${unknown.join(', ')}` });
     if (role.key === 'ADMINISTRATOR' && ADMIN_LOCKED.some((p) => !body.permissions.includes(p))) {
       throw new BadRequestException({ code: 'LOCKED_PERMISSION', message: 'The Administrator role must keep user, role and settings management.' });
+    }
+    // The Admin CMS and the Client Manager portal are separate accounts by design, so no single
+    // role may open both. Without this, editing a role here would quietly re-create the overlap.
+    const managerKeys = body.permissions.filter((p) => (CLIENT_MANAGER_PORTAL_PERMISSIONS as string[]).includes(p));
+    const adminKeys = body.permissions.filter((p) => (ADMIN_PORTAL_PERMISSIONS as string[]).includes(p));
+    if (managerKeys.length && adminKeys.length) {
+      throw new BadRequestException({
+        code: 'PORTAL_CONFLICT',
+        message:
+          'A role cannot mix Client Manager portal access with Admin CMS permissions. Keep “Access the Client Manager portal” on its own role.',
+      });
     }
     const before = role.permissions.map((p) => p.permission.key);
     const permissions = await this.prisma.permission.findMany({ where: { key: { in: body.permissions } } });

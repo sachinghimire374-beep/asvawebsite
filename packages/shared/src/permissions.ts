@@ -52,6 +52,57 @@ export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 export const ALL_PERMISSIONS: PermissionKey[] = Object.values(PERMISSIONS);
 
+/**
+ * The two staff portals are mutually exclusive accounts, not two views of one account.
+ *
+ * - The Admin CMS (`/admin`) runs the Asva website itself: content, inquiries, contact
+ *   submissions, careers, and the onboarding of client accounts.
+ * - The Client Manager portal (`/client-manager`) exists so that a client's own website can be
+ *   managed from the Asva website, by the manager assigned to that client — nothing else.
+ *
+ * One permission decides which portal an account belongs to, so a single check answers it
+ * everywhere (login, route guards, role editing, user editing).
+ */
+export const CLIENT_MANAGER_PORTAL_PERMISSIONS: PermissionKey[] = [PERMISSIONS.ASSIGNED_CLIENTS_MANAGE];
+
+/** Every permission that belongs to the Admin CMS. Never includes a Client Manager permission. */
+export const ADMIN_PORTAL_PERMISSIONS: PermissionKey[] = ALL_PERMISSIONS.filter(
+  (key) => !(CLIENT_MANAGER_PORTAL_PERMISSIONS as string[]).includes(key),
+);
+
+export const PORTALS = ['admin', 'client-manager'] as const;
+export type Portal = (typeof PORTALS)[number];
+
+/** True when these permissions belong to a Client Manager account. */
+export function isClientManagerAccount(granted: readonly string[]): boolean {
+  return CLIENT_MANAGER_PORTAL_PERMISSIONS.some((key) => granted.includes(key));
+}
+
+/** True when these permissions belong to an Admin CMS account. */
+export function isAdminPortalAccount(granted: readonly string[]): boolean {
+  return ADMIN_PORTAL_PERMISSIONS.some((key) => granted.includes(key));
+}
+
+/** The portal these permissions grant access to, or `null` when they grant access to neither. */
+export function portalFor(granted: readonly string[]): Portal | null {
+  if (isClientManagerAccount(granted)) return 'client-manager';
+  return isAdminPortalAccount(granted) ? 'admin' : null;
+}
+
+/** True when an account may sign in to and use `portal`. */
+export function canUsePortal(granted: readonly string[], portal: Portal): boolean {
+  return portalFor(granted) === portal;
+}
+
+export const PORTAL_LOGIN_PATHS: Record<Portal, string> = {
+  admin: '/admin/login',
+  'client-manager': '/client-manager/login',
+};
+
+export const PORTAL_HOME_PATHS: Record<Portal, string> = { admin: '/admin', 'client-manager': '/client-manager' };
+
+export const PORTAL_LABELS: Record<Portal, string> = { admin: 'Admin CMS', 'client-manager': 'Client Manager portal' };
+
 export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; description: string }> = {
   'dashboard.view': { group: 'Dashboard', description: 'View the admin dashboard overview' },
   'pages.manage': { group: 'Content', description: 'Create, edit, publish and delete pages' },
@@ -82,7 +133,10 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, { group: string; des
   'clients.manage': { group: 'Clients', description: 'Create client accounts and invite or deactivate client portal users' },
   'client-sites.manage': { group: 'Clients', description: 'Add and edit the websites assigned to a client account' },
   'client-secrets.manage': { group: 'Clients', description: 'Set and rotate the hosting panel credentials stored for a client site' },
-  'assigned-clients.manage': { group: 'Clients', description: 'Access the Client Manager portal to view and manage assigned clients' },
+  'assigned-clients.manage': {
+    group: 'Clients',
+    description: 'Access the Client Manager portal to view and manage assigned clients. Cannot be combined with any Admin CMS permission.',
+  },
   'settings.manage': { group: 'System', description: 'Change global website settings' },
   'users.manage': { group: 'System', description: 'Invite, edit and deactivate admin users' },
   'roles.manage': { group: 'System', description: 'Change role permissions' },
@@ -99,8 +153,8 @@ const P = PERMISSIONS;
 export const DEFAULT_ROLES: Record<RoleKey, { name: string; description: string; permissions: PermissionKey[] }> = {
   ADMINISTRATOR: {
     name: 'Administrator',
-    description: 'Full system access including users, roles and global settings.',
-    permissions: ALL_PERMISSIONS,
+    description: 'Full access to the Asva website CMS including users, roles and global settings. Does not include the separate Client Manager portal.',
+    permissions: ADMIN_PORTAL_PERMISSIONS,
   },
   EDITOR: {
     name: 'Editor',

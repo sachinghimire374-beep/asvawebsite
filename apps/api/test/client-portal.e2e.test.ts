@@ -242,8 +242,8 @@ describe('Client portal', () => {
   it('enforces client manager assignment isolation on the server', async () => {
     const managerAUser = await createUser(prisma, ['CLIENT_MANAGER']);
     const managerBUser = await createUser(prisma, ['CLIENT_MANAGER']);
-    const managerA = await login(app, managerAUser.email);
-    const managerB = await login(app, managerBUser.email);
+    const managerA = await login(app, managerAUser.email, PASSWORD, 'client-manager');
+    const managerB = await login(app, managerBUser.email, PASSWORD, 'client-manager');
 
     // Admin assigns the main test account to Manager A, and creates a second account assigned to Manager B
     const acc = await prisma.clientAccount.findUniqueOrThrow({ where: { id: accountId } });
